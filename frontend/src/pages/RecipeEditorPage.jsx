@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom'
 import { ApiError, getRecipe, publishRecipe, updateRecipe } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import FormErrors from '../components/FormErrors'
@@ -7,9 +14,9 @@ import LoadingBlock from '../components/LoadingBlock'
 import StatusBanner from '../components/StatusBanner'
 import {
   clearDraft,
-  draftKeyForCreate,
   draftKeyForEdit,
   getDraft,
+  newCreateDraftKey,
   saveDraft,
 } from '../data/drafts'
 import { getRecipeById } from '../data/mockRecipes'
@@ -48,9 +55,12 @@ function RecipeEditorPage() {
   const { user, isAuthenticated, loading: authLoading } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
+  const [searchParams] = useSearchParams()
   const forkDraft = location.state?.forkDraft
   const fromFork = Boolean(location.state?.fromFork)
   const parentTitle = location.state?.parentTitle
+  const resumeDraftKey =
+    searchParams.get('draft') || location.state?.draftKey || null
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -65,9 +75,9 @@ function RecipeEditorPage() {
   const [fieldErrors, setFieldErrors] = useState({})
   const [forkBanner, setForkBanner] = useState('')
   const [draftMessage, setDraftMessage] = useState('')
-  const [draftRestored, setDraftRestored] = useState(false)
-
-  const draftKey = isEditMode ? draftKeyForEdit(id) : draftKeyForCreate()
+  const [activeDraftKey, setActiveDraftKey] = useState(
+    resumeDraftKey ?? (isEditMode ? draftKeyForEdit(id) : null),
+  )
 
   const unitOptions = useMemo(
     () => [
@@ -153,14 +163,13 @@ function RecipeEditorPage() {
     }
   }, [id, isEditMode])
 
-  // Restore a local draft after create/edit content is ready (and after fork draft apply).
+  // Only load a draft when opened from My drafts (location.state.draftKey).
   useEffect(() => {
-    if (authLoading || loadingRecipe || draftRestored || forkDraft) return
-    if (!user) return
+    if (!resumeDraftKey || !user || authLoading || loadingRecipe || forkDraft) return
 
-    const existing = getDraft(user.id, draftKey)
+    const existing = getDraft(user.id, resumeDraftKey)
     if (!existing) {
-      setDraftRestored(true)
+      setDraftMessage('That draft was not found. Starting a blank form.')
       return
     }
 
@@ -172,11 +181,11 @@ function RecipeEditorPage() {
       setIngredients,
       setSteps,
     })
+    setActiveDraftKey(resumeDraftKey)
     setDraftMessage(
-      `Restored your saved draft from ${new Date(existing.savedAt).toLocaleString()}.`,
+      `Resumed draft saved ${new Date(existing.savedAt).toLocaleString()}. Keep editing, then publish when ready.`,
     )
-    setDraftRestored(true)
-  }, [authLoading, loadingRecipe, draftRestored, forkDraft, user, draftKey])
+  }, [resumeDraftKey, user, authLoading, loadingRecipe, forkDraft])
 
   if (authLoading || loadingRecipe) {
     return (
@@ -265,14 +274,24 @@ function RecipeEditorPage() {
 
   function handleSaveDraft() {
     if (!user) return
-    const saved = saveDraft(user.id, draftKey, buildDraftPayload())
-    setDraftMessage(`Draft saved locally at ${new Date(saved.savedAt).toLocaleString()}.`)
+    const key =
+      activeDraftKey ?? (isEditMode ? draftKeyForEdit(id) : newCreateDraftKey())
+    const saved = saveDraft(user.id, key, buildDraftPayload())
+    setActiveDraftKey(key)
+    setDraftMessage(
+      `Draft saved locally at ${new Date(saved.savedAt).toLocaleString()}. View all under My drafts.`,
+    )
     setError(null)
   }
 
   function handleDiscardDraft() {
     if (!user) return
-    clearDraft(user.id, draftKey)
+    if (!activeDraftKey) {
+      setDraftMessage('No saved draft for this form yet.')
+      return
+    }
+    clearDraft(user.id, activeDraftKey)
+    if (!isEditMode) setActiveDraftKey(null)
     setDraftMessage('Local draft discarded.')
   }
 
@@ -301,7 +320,7 @@ function RecipeEditorPage() {
       const data = isEditMode
         ? await updateRecipe(id, payload)
         : await publishRecipe(payload)
-      if (user) clearDraft(user.id, draftKey)
+      if (user && activeDraftKey) clearDraft(user.id, activeDraftKey)
       navigate(`/recipes/${data.recipe.id}`)
     } catch (err) {
       if (err instanceof ApiError) {
@@ -339,15 +358,28 @@ function RecipeEditorPage() {
   return (
     <section className="page page--narrow page--editor">
       <header className="page-header">
-        <h1>{heading}</h1>
-        <p className="page-lede">{lede}</p>
-        {user && <p className="muted">Signed in as {user.username}</p>}
+        <div className="page-header--split">
+          <div>
+            <h1>{heading}</h1>
+            <p className="page-lede">{lede}</p>
+            {user && <p className="muted">Signed in as {user.username}</p>}
+          </div>
+          {!isEditMode && (
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => navigate('/drafts')}
+            >
+              My drafts
+            </button>
+          )}
+        </div>
         <StatusBanner>{forkBanner}</StatusBanner>
         <StatusBanner>{draftMessage}</StatusBanner>
         {loadError && title ? <StatusBanner>{loadError}</StatusBanner> : null}
         <p className="muted">
-          Use <strong>Save as draft</strong> anytime — drafts stay in this browser until you
-          publish/save or discard them.
+          Use <strong>Save as draft</strong> anytime. Drafts stay in this browser — open them
+          later from My drafts.
         </p>
       </header>
 

@@ -26,6 +26,7 @@ This creates `db/swapchef.sqlite` and initializes the database schema.
 - `ingredients`: Ingredients associated with each version.
 - `steps`: Ordered cooking instructions for each version.
 - `forks`: Relationships between forked recipes and their exact parent versions.
+- `sessions`: Persistent `express-session` rows so logins survive server restarts.
 
 ## Database Integrity
 
@@ -45,6 +46,6 @@ npm test
 
 ## Current Status
 
-Milestone 1 establishes the database schema and initialization functionality. The backend continues to use in-memory storage until SQLite persistence is implemented in Milestones 2 and 3.
+SQLite stores users, recipes, versions, and sessions. Starting the backend runs `initializeDatabase()`, which applies `schema.sql` (`CREATE TABLE IF NOT EXISTS`), so existing `db/swapchef.sqlite` files pick up new tables automatically.
 
 Generated SQLite database files are excluded from version control.

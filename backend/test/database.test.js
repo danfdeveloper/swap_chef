@@ -8,7 +8,7 @@ const schema = readFileSync(
     'utf8'
 );
 
-test('database schema creates all six tables', () => {
+test('database schema creates all required tables', () => {
     const db = new Database(':memory:');
     db.exec(schema);
 
@@ -16,11 +16,11 @@ test('database schema creates all six tables', () => {
         "SELECT name FROM sqlite_master WHERE type = 'table'"
     ).all().map(row => row.name);
 
-    assert.equal(tables.length, 6);
+    assert.equal(tables.length, 7);
 
     for (const name of [
         'users', 'recipes', 'recipe_versions',
-        'ingredients', 'steps', 'forks'
+        'ingredients', 'steps', 'forks', 'sessions'
     ]) {
         assert.ok(tables.includes(name));
     }

@@ -547,3 +547,31 @@
   margin: 0;
   font-size: 0.9rem;
 }
+
+.draft-list__item {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0;
+  flex-wrap: wrap;
+}
+
+.draft-list__link {
+  flex: 1;
+  min-width: 12rem;
+  border: none;
+  background: transparent;
+}
+
+.draft-list__link:hover {
+  background: var(--surface-hover);
+}
+
+.draft-list__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  padding: 0.75rem 1rem;
+}

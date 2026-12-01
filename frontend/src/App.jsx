@@ -3,6 +3,7 @@ import { AuthProvider } from './auth/AuthContext'
 import Layout from './components/Layout'
 import BrowsePage from './pages/BrowsePage'
 import ComparePage from './pages/ComparePage'
+import DraftsPage from './pages/DraftsPage'
 import FamilyTreePage from './pages/FamilyTreePage'
 import LoginPage from './pages/LoginPage'
 import RecipeDetailPage from './pages/RecipeDetailPage'
@@ -15,8 +16,9 @@ function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          <Route element={<Layout />}>
+          <Route path="/" element={<Layout />}>
             <Route index element={<BrowsePage />} />
+            <Route path="drafts" element={<DraftsPage />} />
             <Route path="recipes/new" element={<RecipeEditorPage />} />
             <Route path="recipes/:id" element={<RecipeDetailPage />} />
             <Route path="recipes/:id/edit" element={<RecipeEditorPage />} />
