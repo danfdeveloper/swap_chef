@@ -49,7 +49,7 @@ Data shapes: `frontend/src/data/shapes.js`, `frontend/DATA_SHAPES.md` (aligned w
 
 | Feature | Behavior |
 | --- | --- |
-| Save as draft | Stores incomplete create/edit forms in `localStorage` for the logged-in user |
+| Save as draft | Stores incomplete create/edit forms in `localStorage`; open them from **My drafts** (`/drafts`) |
 | Serving multiplier | Scales displayed ingredient quantities by desired ÷ as-written servings |
 
 ## Backend (Node.js + Express)

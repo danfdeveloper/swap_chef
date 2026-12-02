@@ -6,9 +6,10 @@ import { createRecipesRouter } from './routes/recipes.js';
 import { createMemoryStore } from './store/memoryStore.js';
 import { notFound, errorHandler } from './middleware/errors.js';
 
-// `store` is the data-access layer (see src/store/memoryStore.js). Tests pass a fresh one;
-// the SQLite version can be passed here once it exists.
-export function createApp({ store = createMemoryStore() } = {}) {
+// `store` is the data-access layer. `sessionStore` is optional; when omitted,
+// express-session uses its default MemoryStore (tests). Production/demo pass
+// a SQLite session store so logins survive restarts.
+export function createApp({ store = createMemoryStore(), sessionStore } = {}) {
   const app = express();
 
   app.use(express.json({ limit: '100kb' }));
@@ -23,14 +24,13 @@ export function createApp({ store = createMemoryStore() } = {}) {
     next();
   });
 
-  // MemoryStore is fine for local development; swap in a persistent store
-  // once the database layer exists.
   app.use(
     session({
       name: 'swapchef.sid',
       secret: config.sessionSecret,
       resave: false,
       saveUninitialized: false,
+      ...(sessionStore ? { store: sessionStore } : {}),
       cookie: {
         httpOnly: true,
         sameSite: 'lax',
