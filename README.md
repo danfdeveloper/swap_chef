@@ -73,7 +73,34 @@ Check it's running: open http://localhost:3000/api/health, which should return `
 | `PORT` | `3000` | API port |
 | `SESSION_SECRET` | dev-only value | Signs session cookies (required in production) |
 | `CORS_ORIGIN` | `http://localhost:5173` | Frontend origin allowed to call the API with cookies |
+| `DATABASE_PATH` | `db/swapchef.sqlite` | SQLite file path (use a persistent disk path on Render) |
+| `FRONTEND_DIST` | `frontend/dist` | Built Vite app Express serves in production |
 | `BCRYPT_ROUNDS` | `10` | Password hashing cost |
+
+## Deploy on Render (UI + API together)
+
+The production setup is **one Node service**: build the React app, then Express serves `frontend/dist` and `/api` on the same host (cookies stay simple; `VITE_API_BASE` stays `/api`).
+
+1. Push this repo to GitHub (include the root `package.json` / `render.yaml` changes).
+2. On Render, create a **Web Service** from the repo (or use the Blueprint from `render.yaml`).
+3. Settings:
+   - **Root Directory:** leave blank (repo root — not `backend`)
+   - **Build Command:** `npm run build`
+   - **Start Command:** `npm start`
+4. Environment:
+   - `SESSION_SECRET` — required (Generate or paste a long random string)
+   - `CORS_ORIGIN` — your Render URL, e.g. `https://swap-chef-1.onrender.com`
+   - `DATABASE_PATH` — `/var/data/swapchef.sqlite` if you mount a disk at `/var/data`
+5. Attach a **persistent disk** at `/var/data` so SQLite survives redeploys.
+6. After deploy, open the service URL (React UI) and `/api/health` (API).
+
+Local production check:
+
+```bash
+npm run build
+SESSION_SECRET=local-prod-test npm start
+# open http://localhost:3000
+```
 
 - **API contract:** [`docs/API.md`](docs/API.md)
 - **Mock responses for frontend work:** [`docs/mock/recipes.json`](docs/mock/recipes.json)

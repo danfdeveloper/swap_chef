@@ -1,0 +1,23 @@
+# Blueprint for a single-service Render deploy (API + built React UI + SQLite).
+# Dashboard alternative: Root Directory blank, Build `npm run build`, Start `npm start`.
+services:
+  - type: web
+    name: swap-chef
+    runtime: node
+    plan: starter
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        sync: false
+      - key: DATABASE_PATH
+        value: /var/data/swapchef.sqlite
+    disk:
+      name: swapchef-data
+      mountPath: /var/data
+      sizeGB: 1

@@ -1,0 +1,17 @@
+{
+  "name": "swap-chef",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Swap Chef — React UI + Express API + SQLite",
+  "type": "module",
+  "scripts": {
+    "build": "npm ci --prefix frontend && npm run build --prefix frontend && npm ci --prefix backend",
+    "start": "node backend/src/server.js",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "test": "npm test --prefix backend"
+  },
+  "engines": {
+    "node": ">=20.12"
+  }
+}
