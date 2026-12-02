@@ -50,21 +50,25 @@
 ## Milestone 4 — Diff engine and family tree
 **Goal:** Automatically display recipe differences and lineage.
 
-- [ ] **Dan + Aman:** Implement ingredient comparison (added, removed, changed quantities/units).
-- [ ] **Dan + Aman:** Implement ingredient-name normalization and conservative unmatched-item handling.
-- [ ] **Dan:** Implement ordered step comparison and structured diff response.
-  - `GET /recipes/:id/diff` still returns `501` until Milestone 4 backend lands.
-- [ ] **Aman + Dan:** Implement ancestor traversal and direct-child fork lookup.
-  - `GET /recipes/:id/lineage` still returns `501` until Milestone 4 backend lands.
+- [x] **Dan + Aman:** Implement ingredient comparison (added, removed, changed quantities/units).
+  - `backend/src/diff.js`; matching rules documented in `docs/API.md` (Diff). Aman to review.
+- [x] **Dan + Aman:** Implement ingredient-name normalization and conservative unmatched-item handling.
+  - Ambiguous or unmatched ingredients are reported as removal + addition, never a guessed substitution.
+- [x] **Dan:** Implement ordered step comparison and structured diff response.
+  - `GET /recipes/:id/diff` compares the fork's latest version with the exact parent version it was forked from.
+- [x] **Aman + Dan:** Implement ancestor traversal and direct-child fork lookup.
+  - `GET /recipes/:id/lineage` (`recipeLineage` in `backend/src/views.js`), built on existing store methods. Aman to review.
 - [x] **Emma:** Build read-only comparison view.
   - `ComparePage` loads `GET /api/recipes/:id/diff`, shows fields/ingredients/steps (added/removed/changed), mock fallback when API is unavailable.
 - [x] **Emma:** Build read-only family-tree view with clickable recipe nodes.
   - `FamilyTreePage` loads `GET /api/recipes/:id/lineage`, ancestry + direct forks, every node links to detail; mock fallback when API is unavailable.
 - [ ] **Mark + All:** Add predefined before/after comparison test cases.
+  - Starter cases in `backend/test/diff.test.js`; Mark to extend.
 - [ ] **Mark:** Test multi-generation forks, original recipes without parents, and direct forks.
+  - Backend coverage in `backend/test/diffLineage.test.js` (memory + SQLite); still needs a UI/integration pass.
 - [ ] **All:** Use simpler changed-line reporting if advanced matching proves unreliable.
 - [ ] **All:** Demo diff and lineage across multiple generations.
-  - Emma UI ready; blocked on Dan/Aman diff + lineage endpoints.
+  - Emma UI and diff + lineage endpoints are both ready.
 
 ## Milestone 5 — Testing, bug fixes, polish, MVP demo
 **Goal:** Stable, runnable MVP and demonstration.

@@ -161,17 +161,6 @@ test('edit: only the author can edit (403), guests get 401, bad input 400, missi
   assert.equal((await request(app).get('/api/recipes/1')).body.recipe.title, 'Classic Cookies');
 });
 
-test('diff and lineage (Milestone 4) return 501 with a clear message for existing recipes', async () => {
-  const app = freshApp();
-  const { agent } = await loggedInAgent(app);
-  await agent.post('/api/recipes').send(sampleRecipe());
-  for (const path of ['/api/recipes/1/diff', '/api/recipes/1/lineage']) {
-    const res = await request(app).get(path);
-    assert.equal(res.status, 501, path);
-    assert.equal(res.body.error.message, 'Not implemented yet', path);
-  }
-});
-
 test('fork can copy a specific older version', async () => {
   const app = freshApp();
   const { agent: alice } = await loggedInAgent(app, 'alice');
