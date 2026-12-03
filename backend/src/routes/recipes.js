@@ -50,8 +50,12 @@ export function createRecipesRouter(store) {
     const parentVersion = parentRecipe && (await store.getVersion(parentRecipe.id, fork.parent.version));
     if (!parentVersion) throw new HttpError(404, 'Parent version not found');
     const forkVersion = await store.getVersion(fork.id);
+    // SQLite captures parent metadata at fork time. The in-memory test store
+    // retains the original behavior when no snapshot method is provided.
+    const parentSnapshot = await store.getForkParentSnapshot?.(fork.id);
+    const comparisonParent = parentSnapshot ? { ...parentRecipe, ...parentSnapshot } : parentRecipe;
     res.json({
-      diff: diffRecipes({ recipe: parentRecipe, version: parentVersion }, { recipe: fork, version: forkVersion }),
+      diff: diffRecipes({ recipe: comparisonParent, version: parentVersion }, { recipe: fork, version: forkVersion }),
     });
   });
 

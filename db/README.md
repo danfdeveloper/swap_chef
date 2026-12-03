@@ -49,3 +49,22 @@ npm test
 SQLite stores users, recipes, versions, and sessions. Starting the backend runs `initializeDatabase()`, which applies `schema.sql` (`CREATE TABLE IF NOT EXISTS`), so existing `db/swapchef.sqlite` files pick up new tables automatically.
 
 Generated SQLite database files are excluded from version control.
+## Fork metadata snapshots and migration (Milestones 4–5)
+
+Fork comparisons now preserve the parent's title, description, preparation time,
+and cooking time **as they were when the fork was created**. These four fields
+are saved in nullable columns on `forks`. The comparison endpoint uses the
+snapshot, while the ingredient and step comparison continues to use the precise
+parent version linked in `forks.parent_version`.
+
+`initializeDatabase()` migrates existing SQLite databases automatically using
+`ALTER TABLE` and backfills existing forks from the parent's **current** fields.
+It does not drop tables or discard recipe, account, version, or session data.
+The migration is repeatable. Once created, snapshots are not changed by later
+parent edits. Metadata changes made *before* migration cannot be reconstructed;
+preexisting forks use the parent's metadata at migration time as a baseline.
+
+Keep a backup of the live database before deploying schema updates. For Render,
+ensure `DATABASE_PATH` points to the persistent disk. This change does **not**
+add delete, likes, servings-authoring, or a database drafts feature; those need
+separate API/product decisions.
