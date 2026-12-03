@@ -1,16 +1,13 @@
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-
-const databasePath = fileURLToPath(
-    new URL('../../../db/swapchef.sqlite', import.meta.url)
-);
+import { config } from '../config.js';
 
 const schemaPath = fileURLToPath(
     new URL('../../../db/schema.sql', import.meta.url)
 );
 
-export function initializeDatabase(path = databasePath) {
+export function initializeDatabase(path = config.databasePath) {
     const db = new Database(path);
 
     db.pragma('foreign_keys = ON');

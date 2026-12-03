@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import session from 'express-session';
 import { config } from './config.js';
@@ -12,9 +14,14 @@ import { notFound, errorHandler } from './middleware/errors.js';
 export function createApp({ store = createMemoryStore(), sessionStore } = {}) {
   const app = express();
 
+  // Render (and most hosts) terminate TLS upstream; needed for secure cookies.
+  if (config.env === 'production') {
+    app.set('trust proxy', 1);
+  }
+
   app.use(express.json({ limit: '100kb' }));
 
-  // Allow the frontend dev server to call the API with cookies.
+  // Allow the frontend (dev server or same-origin production UI) to call the API with cookies.
   app.use((req, res, next) => {
     res.set('Access-Control-Allow-Origin', config.corsOrigin);
     res.set('Access-Control-Allow-Credentials', 'true');
@@ -43,6 +50,19 @@ export function createApp({ store = createMemoryStore(), sessionStore } = {}) {
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
   app.use('/api/auth', createAuthRouter(store));
   app.use('/api/recipes', createRecipesRouter(store));
+
+  // Production: serve the Vite build from the same origin as /api (Render one-service deploy).
+  const dist = config.frontendDist;
+  if (dist && existsSync(dist)) {
+    app.use(express.static(dist, { index: false }));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+      if (req.path.startsWith('/api')) return next();
+      res.sendFile(path.join(dist, 'index.html'), (err) => {
+        if (err) next(err);
+      });
+    });
+  }
 
   app.use(notFound);
   app.use(errorHandler);
