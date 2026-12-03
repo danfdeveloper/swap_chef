@@ -1,6 +1,6 @@
 # Swap Chef API Contract
 
-**Status:** Milestones 2–3 implemented (auth, publish, browse, detail, fork, edit); diff and lineage come in Milestone 4. Owner: Dan (backend). Endpoint paths follow the
+**Status:** Milestones 2–4 implemented (auth, publish, browse, detail, fork, edit, diff, lineage). Owner: Dan (backend). Endpoint paths follow the
 suggested table in `requirements.md` §4. Anything marked *proposal* still needs sign-off.
 
 Base URL (local): `http://localhost:3000/api`
@@ -32,15 +32,14 @@ real validation rules, so the mock data stays in sync with the backend.
 | 404 | Recipe or route not found |
 | 409 | Conflict (username or email already taken) |
 | 500 | Unexpected server error (details are logged on the server, never sent) |
-| 501 | Endpoint not built yet (diff and lineage until Milestone 4) |
 
 ## Authentication and sessions
 
 - Cookie-based sessions. The session cookie is `swapchef.sid` (httpOnly, sameSite=lax, 7-day expiry).
 - The frontend must send cookies with every request: `fetch(url, { credentials: 'include' })`.
 - CORS allows `http://localhost:5173` (the Vite default). This can be changed with `CORS_ORIGIN` in `backend/.env`.
-- Sessions are stored in memory for now and reset when the server restarts. A persistent
-  store will be added once the SQLite layer exists.
+- Sessions are stored in the SQLite `sessions` table (`backend/src/store/sqliteSessionStore.js`), so
+  logins survive server restarts. Tests that don't pass a session store use express-session's in-memory default.
 
 ## Validation rules
 
@@ -145,11 +144,11 @@ All methods are async. Ingredient and step order must be preserved exactly.
 | POST | `/recipes` | ✔ | Recipe (publish) | `201 { recipe }` at version 1 |
 | POST | `/recipes/:id/forks` | ✔ | optional `{ version }` | `201 { recipe }`, the new fork with `parent` set to the exact version copied. Without a body it copies the latest version. `400` if `version` isn't a positive whole number, `404` if that version doesn't exist. The frontend sends the version on screen, then opens the fork in the editor |
 | PUT | `/recipes/:id` | ✔ author | Recipe (edit) | `200 { recipe }`. New version only if ingredients or steps changed |
-| GET | `/recipes/:id/diff` | – | – | `200 { diff }`. `400` if the recipe is not a fork |
-| GET | `/recipes/:id/lineage` | – | – | `200 { lineage }` |
+| GET | `/recipes/:id/diff` | – | – | `200 { diff }`. `400` if the recipe is an original (not a fork). `404` if the recipe doesn't exist |
+| GET | `/recipes/:id/lineage` | – | – | `200 { lineage }`. `404` if the recipe doesn't exist |
 
-Status: all endpoints work except `/diff` and `/lineage`, which return `501` until Milestone 4.
-Data is stored in memory until the SQLite store is connected, so it resets when the server restarts.
+Status: all endpoints work. Users, recipes, and login sessions are stored in SQLite
+(`db/swapchef.sqlite` by default, or `DATABASE_PATH` once the Render config is merged) and survive restarts.
 
 On `PUT`, the frontend can send the whole form every time. A new version is only saved if the
 ingredients or steps actually differ from the latest version after validation (which trims text and
@@ -180,10 +179,34 @@ Compares the recipe's latest version with the parent version it was forked from.
 }
 ```
 
-- `fields` lists changes to title, description, `prepMinutes`, and `cookMinutes`.
-- Step `position` is 1-based. Positions in `added` and `changed` refer to the fork. Positions in `removed` refer to the parent.
-- Ingredients count as "changed" when their normalized names match. If an ingredient can't be matched
-  confidently, it's reported as one removal plus one addition (FR-05). The matching rules will be finalized in Milestone 4.
+- The fork's **latest** version is compared with the **exact parent version** it was forked from
+  (`parent.version`), even if the parent has newer versions since.
+- `fields` lists changes to title, description, `prepMinutes`, and `cookMinutes`. These aren't
+  versioned (FR-04), so they compare the fork's current values with the parent's **current** values.
+- Only the direct parent is compared. For a grandparent, open the parent's own diff.
+- Implementation and tests: `backend/src/diff.js`, `backend/test/diff.test.js`.
+
+**Ingredient matching (FR-05)**
+
+1. Identical ingredients (same quantity, unit, and name ignoring case and extra spaces) are unchanged and
+   not reported. Reordering ingredients is not a change.
+2. The rest are matched by **normalized name**: lowercased, anything after the first comma or in
+   parentheses dropped (`"butter, softened"` → `butter`), preparation/size words stripped (`chopped`,
+   `diced`, `minced`, `softened`, `melted`, `large`, `small`, `fresh`, …), and the last word made
+   singular (`eggs` → `egg`). Words that change the ingredient itself are kept (`brown sugar`,
+   `ground beef`, `unsalted butter`).
+3. A pair is **changed** only if exactly one leftover parent ingredient and one leftover fork
+   ingredient share a normalized name. Anything ambiguous or unmatched is reported as a removal plus an
+   addition, never a guessed substitution (so `sugar` → `brown sugar` is one removal + one addition).
+
+**Step matching**
+
+1. Steps with identical text (ignoring extra spaces) are lined up in order (longest common subsequence)
+   and are unchanged.
+2. Between two unchanged steps, leftover parent and fork steps are paired in order as **changed** when at
+   least half their words overlap (Dice coefficient ≥ 0.5), e.g. `Bake 10 minutes.` → `Bake 12 minutes.`.
+3. Remaining fork steps are **added**; remaining parent steps are **removed**. Moving a step to a new
+   place shows as one removal and one addition.
 
 ### Lineage
 
@@ -202,7 +225,8 @@ Compares the recipe's latest version with the parent version it was forked from.
 
 - `ancestors` is ordered from the original recipe down to the direct parent, and is empty for an original.
 - Each ancestor's `version` is the version that its child was forked from.
-- `forks` lists the direct forks only.
+- `forks` lists the direct forks only, oldest first.
+- `current` has no `version` (it isn't a fork link).
 - Every node has an `id`, which the frontend uses to link to `/recipes/:id`.
 
 ## Open questions for the team

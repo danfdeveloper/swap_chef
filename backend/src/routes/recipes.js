@@ -4,10 +4,10 @@ import { requireAuth } from '../middleware/requireAuth.js';
 import { validateBody } from '../middleware/validate.js';
 import { HttpError } from '../middleware/errors.js';
 import { forkSchema, recipeSchema, recipeUpdateSchema } from '../schemas.js';
-import { recipeDetail, recipeListItem } from '../views.js';
+import { recipeDetail, recipeLineage, recipeListItem } from '../views.js';
+import { diffRecipes } from '../diff.js';
 
 const isPositiveInt = (value) => /^[1-9]\d*$/.test(value);
-const notImplemented = (req, res, next) => next(new HttpError(501, 'Not implemented yet'));
 
 export function createRecipesRouter(store) {
   const router = Router();
@@ -41,8 +41,24 @@ export function createRecipesRouter(store) {
     res.json({ recipe });
   });
 
-  router.get('/:id/diff', loadRecipe, notImplemented);     // Milestone 4
-  router.get('/:id/lineage', loadRecipe, notImplemented);  // Milestone 4
+  // Diff (FR-05): the fork's latest version against the exact parent version it was
+  // forked from. Rules are documented in src/diff.js.
+  router.get('/:id/diff', loadRecipe, async (req, res) => {
+    const fork = req.recipe;
+    if (!fork.parent) throw new HttpError(400, 'This recipe is an original, so there is no parent to compare with');
+    const parentRecipe = await store.getRecipe(fork.parent.recipeId);
+    const parentVersion = parentRecipe && (await store.getVersion(parentRecipe.id, fork.parent.version));
+    if (!parentVersion) throw new HttpError(404, 'Parent version not found');
+    const forkVersion = await store.getVersion(fork.id);
+    res.json({
+      diff: diffRecipes({ recipe: parentRecipe, version: parentVersion }, { recipe: fork, version: forkVersion }),
+    });
+  });
+
+  // Lineage (FR-06): ancestry chain and direct forks.
+  router.get('/:id/lineage', loadRecipe, async (req, res) => {
+    res.json({ lineage: await recipeLineage(store, req.recipe) });
+  });
 
   // ---- Logged-in only ----
 
