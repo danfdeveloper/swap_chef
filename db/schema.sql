@@ -57,6 +57,11 @@ CREATE TABLE IF NOT EXISTS forks (
     child_recipe_id INTEGER PRIMARY KEY REFERENCES recipes(id),
     parent_recipe_id INTEGER NOT NULL,
     parent_version INTEGER NOT NULL,
+    -- Captured at fork creation; prevents later parent edits changing a fork's diff.
+    parent_title_snapshot TEXT,
+    parent_description_snapshot TEXT,
+    parent_prep_minutes_snapshot INTEGER,
+    parent_cook_minutes_snapshot INTEGER,
 
     CHECK(child_recipe_id <> parent_recipe_id),
 

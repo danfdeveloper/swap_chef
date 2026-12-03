@@ -150,11 +150,22 @@ export function createSQLiteStore(db = initializeDatabase()) {
                 );
 
                 if (parent) {
+                    // Snapshot the parent's metadata at the instant of forking.
+                    // Ingredient/step snapshots already live in recipe_versions.
+                    const source = db.prepare(`
+                        SELECT title, description, prep_minutes, cook_minutes
+                        FROM recipes WHERE id = ?
+                    `).get(parent.recipeId);
+                    if (!source) throw new Error('Parent recipe not found');
                     db.prepare(`
-                INSERT INTO forks
-                (child_recipe_id, parent_recipe_id, parent_version)
-                VALUES (?, ?, ?)
-            `).run(recipeId, parent.recipeId, parent.version);
+                        INSERT INTO forks
+                        (child_recipe_id, parent_recipe_id, parent_version,
+                         parent_title_snapshot, parent_description_snapshot,
+                         parent_prep_minutes_snapshot, parent_cook_minutes_snapshot)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                    `).run(recipeId, parent.recipeId, parent.version,
+                        source.title, source.description,
+                        source.prep_minutes, source.cook_minutes);
                 }
 
                 return recipeId;
@@ -310,6 +321,22 @@ export function createSQLiteStore(db = initializeDatabase()) {
     `).all(recipeId);
 
             return rows.map(mapRecipe);
+        },
+
+        // Only used for diffs: stable parent metadata from when this fork was made.
+        async getForkParentSnapshot(childRecipeId) {
+            const row = db.prepare(`
+                SELECT parent_title_snapshot, parent_description_snapshot,
+                       parent_prep_minutes_snapshot, parent_cook_minutes_snapshot
+                FROM forks WHERE child_recipe_id = ?
+            `).get(childRecipeId);
+            if (!row || row.parent_title_snapshot === null) return null;
+            return {
+                title: row.parent_title_snapshot,
+                description: row.parent_description_snapshot,
+                prepMinutes: row.parent_prep_minutes_snapshot,
+                cookMinutes: row.parent_cook_minutes_snapshot,
+            };
         },
 
         async countForks(recipeId) {

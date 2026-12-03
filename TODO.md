@@ -76,6 +76,7 @@
 - [ ] **Mark:** Coordinate end-to-end regression testing across all features.
 - [ ] **Dan:** Review authentication, validation, and server error handling.
 - [ ] **Aman:** Verify persistence, database relationships, and version integrity.
+  - Fork-time metadata snapshots, existing-database migration, and regression coverage prepared; verify the full backend suite locally before marking complete.
 - [x] **Emma:** Polish page layouts, forms, loading/error states, and navigation.
   - Shared loading/status components; clearer empty states; browse CTA; session-aware nav feedback; compare/lineage/detail/editor polish.
 - [ ] **All:** Fix integration bugs and review outstanding pull requests.
