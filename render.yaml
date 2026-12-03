@@ -14,7 +14,7 @@ services:
       - key: SESSION_SECRET
         generateValue: true
       - key: CORS_ORIGIN
-        sync: false
+        value: https://swap-chef-1.onrender.com
       - key: DATABASE_PATH
         value: /var/data/swapchef.sqlite
     disk:
