@@ -2,6 +2,8 @@
 
 Web app for publishing, forking, and comparing recipes while preserving version lineage.
 
+**Live demo:** [https://swap-chef-1.onrender.com](https://swap-chef-1.onrender.com)
+
 See [`requirements.md`](requirements.md) and [`TODO.md`](TODO.md).
 
 ## Stack
@@ -78,6 +80,8 @@ Check it's running: open http://localhost:3000/api/health, which should return `
 | `BCRYPT_ROUNDS` | `10` | Password hashing cost |
 
 ## Deploy on Render (UI + API together)
+
+**Hosted app:** [https://swap-chef-1.onrender.com](https://swap-chef-1.onrender.com) · health check: [/api/health](https://swap-chef-1.onrender.com/api/health)
 
 The production setup is **one Node service**: build the React app, then Express serves `frontend/dist` and `/api` on the same host (cookies stay simple; `VITE_API_BASE` stays `/api`).
 
