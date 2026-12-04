@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ApiError, forkRecipe, getRecipe } from '../api/client'
+import { ApiError, deleteRecipe, forkRecipe, getRecipe } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import LoadingBlock from '../components/LoadingBlock'
 import ServingScaler, {
   computeServingScale,
   formatScaledQuantity,
 } from '../components/ServingScaler'
+import FoodArt from '../components/FoodArt'
+import ShareRecipeButton from '../components/ShareRecipeButton'
 import StatusBanner from '../components/StatusBanner'
 import { getRecipeById } from '../data/mockRecipes'
+import { clearRecipeImage, getRecipeImage } from '../data/recipeImages'
 
 function formatIngredient(ingredient, scale = 1) {
   const quantity = formatScaledQuantity(ingredient.quantity, scale)
@@ -28,9 +31,12 @@ function RecipeDetailPage() {
   const [errorMessage, setErrorMessage] = useState('')
   const [forkError, setForkError] = useState('')
   const [forking, setForking] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const [showLoginPrompt, setShowLoginPrompt] = useState(false)
   const [baseServings, setBaseServings] = useState('4')
   const [desiredServings, setDesiredServings] = useState('4')
+  const [recipeImage, setRecipeImageState] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -94,6 +100,40 @@ function RecipeDetailPage() {
     setBaseServings('4')
     setDesiredServings('4')
   }, [id, requestedVersion])
+
+  useEffect(() => {
+    setRecipeImageState(getRecipeImage(id))
+  }, [id, recipe])
+
+  async function handleDelete() {
+    setDeleteError('')
+    if (!recipe || !isAuthor) return
+    const ok = window.confirm(
+      `Delete “${recipe.title}”? This cannot be undone.`,
+    )
+    if (!ok) return
+
+    setDeleting(true)
+    try {
+      await deleteRecipe(recipe.id)
+      clearRecipeImage(recipe.id)
+      navigate('/', { replace: true })
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 501 || error.status === 404)) {
+        setDeleteError(
+          'Delete is ready in the UI, but the API route is not available yet.',
+        )
+      } else {
+        setDeleteError(
+          error instanceof ApiError
+            ? error.message
+            : 'Could not delete this recipe. Is the backend running?',
+        )
+      }
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   async function handleFork() {
     setForkError('')
@@ -177,22 +217,44 @@ function RecipeDetailPage() {
     )
   }
 
+  const totalTime = Number(recipe.prepMinutes) + Number(recipe.cookMinutes)
+
   return (
-    <section className="page">
-      <header className="page-header">
-        <p className="eyebrow">
-          Version {recipe.version}
-          {recipe.parent
-            ? ` · forked from ${recipe.parent.title} (v${recipe.parent.version})`
-            : ' · original recipe'}
-        </p>
-        <h1>{recipe.title}</h1>
-        <p className="page-lede">{recipe.description}</p>
-        <p className="recipe-meta">
-          by {recipe.author.username} · prep {recipe.prepMinutes} min · cook{' '}
-          {recipe.cookMinutes} min · {recipe.forkCount}{' '}
-          {recipe.forkCount === 1 ? 'fork' : 'forks'}
-        </p>
+    <section className="page page--detail">
+      <header className="detail-hero panel">
+        <div className="detail-hero__media">
+          {recipeImage ? (
+            <img
+              className="recipe-hero-image"
+              src={recipeImage}
+              alt={`Photo for ${recipe.title}`}
+            />
+          ) : (
+            <div className="recipe-hero-fallback" aria-hidden="true">
+              <FoodArt kind="bowl" size={110} />
+            </div>
+          )}
+        </div>
+        <div className="detail-hero__copy">
+          <p className="eyebrow">
+            Version {recipe.version}
+            {recipe.parent
+              ? ` · forked from ${recipe.parent.title} (v${recipe.parent.version})`
+              : ' · original recipe'}
+          </p>
+          <h1>{recipe.title}</h1>
+          <p className="page-lede">{recipe.description}</p>
+          <div className="chip-row">
+            <span className="chip">by {recipe.author.username}</span>
+            <span className="chip">{totalTime} min</span>
+            <span className="chip chip--soft">
+              {recipe.forkCount} {recipe.forkCount === 1 ? 'fork' : 'forks'}
+            </span>
+            <span className="chip chip--soft">
+              prep {recipe.prepMinutes} · cook {recipe.cookMinutes}
+            </span>
+          </div>
+        </div>
         <StatusBanner>{errorMessage}</StatusBanner>
         {viewingHistorical && (
           <StatusBanner>
@@ -202,7 +264,7 @@ function RecipeDetailPage() {
       </header>
 
       <div className="action-row">
-        <button type="button" className="button" onClick={handleFork} disabled={forking}>
+        <button type="button" className="button button--cta" onClick={handleFork} disabled={forking}>
           {forking ? 'Forking…' : 'Fork recipe'}
         </button>
         {isAuthor && (
@@ -210,6 +272,7 @@ function RecipeDetailPage() {
             Edit recipe
           </Link>
         )}
+        <ShareRecipeButton title={recipe.title} />
         {recipe.parent && (
           <Link className="button button--secondary" to={`/recipes/${recipe.id}/compare`}>
             Compare with parent
@@ -218,7 +281,23 @@ function RecipeDetailPage() {
         <Link className="button button--secondary" to={`/recipes/${recipe.id}/lineage`}>
           Family tree
         </Link>
+        {isAuthor && (
+          <button
+            type="button"
+            className="button button--danger"
+            onClick={handleDelete}
+            disabled={deleting}
+          >
+            {deleting ? 'Deleting…' : 'Delete recipe'}
+          </button>
+        )}
       </div>
+
+      {deleteError && (
+        <div className="form-alert" role="alert">
+          <p className="form-alert__message">{deleteError}</p>
+        </div>
+      )}
 
       {showLoginPrompt && (
         <div className="banner banner--warn" role="status">

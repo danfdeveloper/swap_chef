@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { FoodCluster } from '../components/FoodArt'
 import LoadingBlock from '../components/LoadingBlock'
 import { clearDraft, listDrafts } from '../data/drafts'
 
@@ -50,6 +51,7 @@ function DraftsPage() {
             Unfinished recipes saved in this browser. Click a draft to keep editing or
             publish it.
           </p>
+          <FoodCluster kinds={['lemon', 'spoon', 'leaf']} size={40} className="page-header__art" />
         </div>
         <Link className="button" to="/recipes/new">
           New recipe

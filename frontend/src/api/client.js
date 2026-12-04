@@ -115,6 +115,11 @@ export function updateRecipe(id, payload) {
 }
 
 /** @param {number|string} id */
+export function deleteRecipe(id) {
+  return apiRequest(`/recipes/${id}`, { method: 'DELETE' })
+}
+
+/** @param {number|string} id */
 export function getRecipeDiff(id) {
   return apiRequest(`/recipes/${id}/diff`)
 }
