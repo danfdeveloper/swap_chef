@@ -1,9 +1,11 @@
 import { Outlet } from 'react-router-dom'
+import { FoodDecor } from './FoodArt'
 import NavBar from './NavBar'
 
 function Layout() {
   return (
     <div className="app-shell">
+      <FoodDecor />
       <NavBar />
       <main className="app-main">
         <Outlet />

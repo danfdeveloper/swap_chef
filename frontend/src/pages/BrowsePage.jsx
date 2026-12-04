@@ -1,17 +1,80 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ApiError, listRecipes } from '../api/client'
+import { ApiError, getRecipe, listRecipes } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import FoodArt, { FoodCluster } from '../components/FoodArt'
 import LoadingBlock from '../components/LoadingBlock'
 import StatusBanner from '../components/StatusBanner'
 import { getBrowseRecipes } from '../data/mockRecipes'
+import { getRecipeImage } from '../data/recipeImages'
 
-function formatDate(iso) {
-  return new Date(iso).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
+const PLACEHOLDER_ART = ['tomato', 'bowl', 'lemon', 'carrot', 'pot', 'herb', 'leaf', 'spoon']
+
+const SORT_OPTIONS = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'shortest', label: 'Shortest time' },
+  { value: 'forks', label: 'Most forks' },
+]
+
+function totalMinutes(recipe) {
+  const prep = Number(recipe.prepMinutes)
+  const cook = Number(recipe.cookMinutes)
+  if (!Number.isFinite(prep) || !Number.isFinite(cook)) return null
+  return prep + cook
+}
+
+function matchesQuery(recipe, query) {
+  if (!query) return true
+  const haystack = [recipe.title, recipe.author?.username]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((term) => haystack.includes(term))
+}
+
+function sortRecipes(list, sortBy) {
+  const next = [...list]
+  next.sort((a, b) => {
+    if (sortBy === 'oldest') {
+      return new Date(a.createdAt) - new Date(b.createdAt) || a.id - b.id
+    }
+    if (sortBy === 'forks') {
+      return (b.forkCount ?? 0) - (a.forkCount ?? 0) || new Date(b.createdAt) - new Date(a.createdAt)
+    }
+    if (sortBy === 'shortest') {
+      const aTime = totalMinutes(a)
+      const bTime = totalMinutes(b)
+      if (aTime == null && bTime == null) return new Date(b.createdAt) - new Date(a.createdAt)
+      if (aTime == null) return 1
+      if (bTime == null) return -1
+      return aTime - bTime || new Date(b.createdAt) - new Date(a.createdAt)
+    }
+    return new Date(b.createdAt) - new Date(a.createdAt) || b.id - a.id
   })
+  return next
+}
+
+async function withTimes(recipes) {
+  return Promise.all(
+    recipes.map(async (recipe) => {
+      if (recipe.prepMinutes != null && recipe.cookMinutes != null) return recipe
+      try {
+        const data = await getRecipe(recipe.id)
+        return {
+          ...recipe,
+          prepMinutes: data.recipe.prepMinutes,
+          cookMinutes: data.recipe.cookMinutes,
+        }
+      } catch {
+        return recipe
+      }
+    }),
+  )
 }
 
 function BrowsePage() {
@@ -19,6 +82,8 @@ function BrowsePage() {
   const [recipes, setRecipes] = useState([])
   const [source, setSource] = useState('loading')
   const [errorMessage, setErrorMessage] = useState('')
+  const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState('newest')
 
   useEffect(() => {
     let cancelled = false
@@ -28,10 +93,9 @@ function BrowsePage() {
       try {
         const data = await listRecipes()
         if (cancelled) return
-        const sorted = [...(data.recipes ?? [])].sort(
-          (a, b) => new Date(b.createdAt) - new Date(a.createdAt),
-        )
-        setRecipes(sorted)
+        const enriched = await withTimes(data.recipes ?? [])
+        if (cancelled) return
+        setRecipes(enriched)
         setSource('api')
         setErrorMessage('')
       } catch (error) {
@@ -58,47 +122,128 @@ function BrowsePage() {
     }
   }, [])
 
+  const visible = useMemo(() => {
+    const filtered = recipes.filter((recipe) => matchesQuery(recipe, search.trim()))
+    return sortRecipes(filtered, sortBy)
+  }, [recipes, search, sortBy])
+
   return (
-    <section className="page">
-      <header className="page-header page-header--split">
-        <div>
-          <h1>Browse recipes</h1>
-          <p className="page-lede">
-            Newest published recipes first, with title, author, and fork count. Guests can
-            browse freely.
-          </p>
+    <section className="page page--browse">
+      <header className="hero-panel">
+        <div className="hero-panel__top">
+          <div>
+            <h1>Publish, Fork, and Get Cooking</h1>
+            <p className="page-lede">
+              Search by title or author, then sort by date, total time, or forks.
+            </p>
+          </div>
+          <FoodCluster kinds={['pot', 'tomato', 'leaf']} size={48} className="hero-panel__art" />
         </div>
-        <Link className="button" to={isAuthenticated ? '/recipes/new' : '/login'} state={!isAuthenticated ? { from: '/recipes/new' } : undefined}>
-          {isAuthenticated ? 'Publish recipe' : 'Log in to publish'}
-        </Link>
+        <div className="hero-panel__actions">
+          <Link
+            className="button button--cta"
+            to={isAuthenticated ? '/recipes/new' : '/login'}
+            state={!isAuthenticated ? { from: '/recipes/new' } : undefined}
+          >
+            {isAuthenticated ? 'Publish recipe' : 'Log in to publish'}
+          </Link>
+          <Link className="button button--secondary" to={isAuthenticated ? '/drafts' : '/register'}>
+            {isAuthenticated ? 'My drafts' : 'Create an account'}
+          </Link>
+        </div>
       </header>
 
       {source === 'loading' && <LoadingBlock label="Loading recipes…" />}
       <StatusBanner>{errorMessage}</StatusBanner>
-      {source === 'api' && <p className="muted">Loaded from the live API.</p>}
+
+      {source !== 'loading' && (
+        <div className="browse-toolbar panel">
+          <label className="search-bar">
+            <span className="visually-hidden">Search by title or author</span>
+            <span className="search-bar__icon" aria-hidden="true">
+              ⌕
+            </span>
+            <input
+              type="search"
+              name="q"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search recipes or authors…"
+              autoComplete="off"
+            />
+          </label>
+          <label className="sort-bar">
+            <span className="sort-bar__label">Sort</span>
+            <select
+              name="sort"
+              value={sortBy}
+              onChange={(event) => setSortBy(event.target.value)}
+            >
+              {SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+
+      {source !== 'loading' && (
+        <div className="section-heading">
+          <h2>New recipes</h2>
+          <p className="muted">{visible.length} shown</p>
+        </div>
+      )}
 
       {source !== 'loading' && recipes.length === 0 ? (
-        <div className="empty-state">
+        <div className="empty-state panel">
           <h2>No recipes yet</h2>
           <p className="muted">Be the first to publish something the team can fork.</p>
-          <Link className="button" to={isAuthenticated ? '/recipes/new' : '/register'}>
+          <Link className="button button--cta" to={isAuthenticated ? '/recipes/new' : '/register'}>
             {isAuthenticated ? 'Publish a recipe' : 'Create an account'}
           </Link>
         </div>
+      ) : source !== 'loading' && visible.length === 0 ? (
+        <div className="empty-state panel">
+          <h2>No matches</h2>
+          <p className="muted">Try a different title or author name.</p>
+          <button type="button" className="button button--secondary" onClick={() => setSearch('')}>
+            Clear search
+          </button>
+        </div>
       ) : source !== 'loading' ? (
-        <ul className="recipe-list">
-          {recipes.map((recipe) => (
-            <li key={recipe.id} className="recipe-list__item">
-              <Link to={`/recipes/${recipe.id}`} className="recipe-list__link">
-                <span className="recipe-list__title">{recipe.title}</span>
-                <span className="recipe-list__meta">
-                  by {recipe.author.username} · {recipe.forkCount}{' '}
-                  {recipe.forkCount === 1 ? 'fork' : 'forks'} ·{' '}
-                  {formatDate(recipe.createdAt)}
-                </span>
-              </Link>
-            </li>
-          ))}
+        <ul className="recipe-grid">
+          {visible.map((recipe) => {
+            const image = getRecipeImage(recipe.id)
+            const minutes = totalMinutes(recipe)
+            return (
+              <li key={recipe.id} className="recipe-card">
+                <Link to={`/recipes/${recipe.id}`} className="recipe-card__link">
+                  <div className="recipe-card__media">
+                    {image ? (
+                      <img src={image} alt="" loading="lazy" />
+                    ) : (
+                      <div className="recipe-card__placeholder" aria-hidden="true">
+                        <FoodArt
+                          kind={PLACEHOLDER_ART[recipe.id % PLACEHOLDER_ART.length]}
+                          size={52}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <div className="recipe-card__meta">
+                    {minutes != null ? <span className="chip">{minutes} min</span> : null}
+                    <span className="chip chip--soft">
+                      {recipe.forkCount} {recipe.forkCount === 1 ? 'fork' : 'forks'}
+                    </span>
+                  </div>
+                  <h3 className="recipe-card__title">{recipe.title}</h3>
+                  <p className="recipe-card__author">by {recipe.author.username}</p>
+                </Link>
+              </li>
+            )
+          })}
         </ul>
       ) : null}
     </section>
