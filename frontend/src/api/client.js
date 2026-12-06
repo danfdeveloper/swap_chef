@@ -119,6 +119,51 @@ export function deleteRecipe(id) {
   return apiRequest(`/recipes/${id}`, { method: 'DELETE' })
 }
 
+/**
+ * True when the API couldn't be reached (network error, or the dev proxy or host failed
+ * with a 5xx). Pages fall back to mock data only then, never for a real answer like 404.
+ */
+export function isApiUnavailable(error) {
+  return error instanceof TypeError || (error instanceof ApiError && error.status >= 500)
+}
+
+/**
+ * Upload a photo (a data: URL from the file picker). The server accepts JPG, PNG, WebP,
+ * or GIF up to 2 MB.
+ * @param {number|string} id @param {string} dataUrl
+ */
+export async function uploadRecipeImage(id, dataUrl) {
+  const blob = await (await fetch(dataUrl)).blob()
+  return apiRequest(`/recipes/${id}/image`, {
+    method: 'PUT',
+    headers: { 'Content-Type': blob.type },
+    body: blob,
+  })
+}
+
+/** Use an image hosted elsewhere as the photo. @param {number|string} id @param {string} url */
+export function linkRecipeImage(id, url) {
+  return apiRequest(`/recipes/${id}/image`, {
+    method: 'PUT',
+    body: JSON.stringify({ url }),
+  })
+}
+
+/** @param {number|string} id */
+export function deleteRecipeImage(id) {
+  return apiRequest(`/recipes/${id}/image`, { method: 'DELETE' })
+}
+
+/**
+ * `recipe.imageUrl` from the API is either a link elsewhere or an `/api/...` path for an
+ * uploaded photo; the path is resolved against API_BASE in case the API is on another host.
+ * @param {string | null | undefined} url
+ */
+export function resolveImageUrl(url) {
+  if (!url) return null
+  return url.startsWith('/api/') ? `${API_BASE}${url.slice('/api'.length)}` : url
+}
+
 /** @param {number|string} id */
 export function getRecipeDiff(id) {
   return apiRequest(`/recipes/${id}/diff`)

@@ -58,6 +58,7 @@ stored lowercase; `password` 8–72 characters.
 | `ingredients[].unit` | one of the allowed units, case-insensitive, stored lowercase; `null` for counted items ("2 eggs") |
 | `ingredients[].name` | required, 1–100 characters |
 | `steps` | 1–100 non-empty strings, order preserved |
+| `visibility` | optional, `"public"` (default) or `"private"` |
 
 **Allowed units** (*proposal*, defined in `backend/src/schemas.js`):
 `tsp, tbsp, cup, fl oz, ml, l, oz, lb, g, kg, pinch, dash, clove, slice, can, stick, package`
@@ -81,6 +82,8 @@ are rejected.
   "prepMinutes": 25,
   "cookMinutes": 12,
   "author": { "id": 1, "username": "chef_dan" },
+  "imageUrl": "/api/recipes/7/image?v=2026-11-08T15:05:00.000Z",
+  "visibility": "public",
   "parent": { "recipeId": 3, "version": 2, "title": "Classic Chocolate Chip Cookies" },
   "forkCount": 1,
   "version": 1,
@@ -92,7 +95,11 @@ are rejected.
 }
 ```
 
-- `parent` is `null` for an original recipe.
+- `parent` is `null` for an original recipe. If the parent is private and you aren't its author, `parent` is
+  `{ "recipeId", "version", "title": null, "private": true }`.
+- `forkCount` counts the forks you can see (see Visibility).
+- `imageUrl` is `null`, a link to an image elsewhere, or the `/api/recipes/:id/image?v=…` path of an uploaded
+  photo (`v` changes when the photo is replaced, so browsers don't show a cached old one).
 - `version` is the version whose ingredients and steps are being returned. `versions` lists every saved version.
 
 ## Versioning and parent-version references (FR-04)
@@ -107,6 +114,37 @@ Per `requirements.md`:
   (`parent.recipeId` + `parent.version`). That reference never changes, even if the parent gets newer versions later.
 - Only the recipe's author can edit it (`403` otherwise). Forking never changes the parent.
 
+## Visibility (private recipes)
+
+A recipe is `"public"` (default) or `"private"`. The server enforces it; the frontend only displays it.
+
+- **Only the author** can see a private recipe. For everyone else (including guests), `GET /recipes/:id`,
+  `/diff`, `/lineage`, forking, and editing all return `403 "This recipe is private"`.
+- **Browse** leaves out other users' private recipes. Authors see their own, with `visibility: "private"`.
+- **Forks** start with the parent's visibility, so forking your own private recipe doesn't publish a copy.
+- **Other recipes don't leak it.** Private forks you can't see are left out of `forks` and `forkCount`.
+  A private ancestor you can't see stays in a public fork's lineage as
+  `{ "id", "title": null, "author": null, "private": true, "version" }`.
+- A public fork of a recipe that later became private can still be compared with its parent, because the
+  fork already holds a copy of the version it was forked from.
+- The author changes it with `PUT /recipes/:id` and `{ "visibility": "private" }`. This never creates a version.
+- Databases created before this existed get the column on startup, and existing recipes stay public.
+
+## Deleted recipes
+
+Only the author can delete a recipe (`DELETE /recipes/:id`). It's a soft delete: the row, its versions, and
+fork links stay in the database so forks keep their history, but the API never returns its content again.
+
+- The recipe leaves browse. Every route for it (detail, diff, lineage, fork, edit, delete) returns
+  `410 "This recipe was deleted"`.
+- **Family tree:** it keeps its place as `{ "id", "title": null, "author": null, "deleted": true }` (plus
+  `version` as an ancestor), so the chain still reaches past it. It's also shown in its parent's `forks`
+  (unless it was private to someone else), but no longer counts toward `forkCount`.
+- **Its forks** have no diff: `GET /recipes/:forkId/diff` returns
+  `410 "The parent recipe was deleted, so there is nothing to compare with"`, and the fork's `parent` is
+  `{ "recipeId", "version", "title": null, "deleted": true }`.
+- Privacy is checked first, so a private recipe stays `403` to other users even after it's deleted.
+
 ### Data-access interface (for the SQLite layer)
 
 The routes only talk to the database through a "store" object. Right now it's an in-memory
@@ -119,14 +157,15 @@ changing any routes. The backend tests define the expected behavior.
 | --- | --- |
 | `createUser({ username, email, passwordHash })` | User. Throws `ConflictError('username' \| 'email')` (from `store/errors.js`) if taken. Username uniqueness is case-insensitive |
 | `getUserById(id)` / `getUserByUsername(username)` | User or `null`. Username lookup is case-insensitive |
-| `createRecipe({ authorId, title, description, prepMinutes, cookMinutes, parent, ingredients, steps })` | Recipe. Also saves version 1. `parent` is `{ recipeId, version }` for a fork, otherwise `null` |
+| `createRecipe({ authorId, title, description, prepMinutes, cookMinutes, visibility, parent, ingredients, steps })` | Recipe. Also saves version 1. `visibility` defaults to `'public'`. `parent` is `{ recipeId, version }` for a fork, otherwise `null` |
 | `getRecipe(id)` | Recipe or `null` |
 | `listRecipes()` | Recipes, newest first |
-| `updateRecipe(id, fields)` | Recipe. Updates title/description/times and `updatedAt`. Never creates a version |
+| `updateRecipe(id, fields)` | Recipe. Updates title/description/times/visibility and `updatedAt`. Never creates a version |
+| `deleteRecipe(id)` | Recipe with `deletedAt` set. Soft delete: `getRecipe` and `listForks` still return it, and the routes hide it |
 | `addVersion(recipeId, { ingredients, steps })` | The new version (`version + 1`) |
 | `getVersion(recipeId, version?)` | That version, or the latest if `version` is omitted; `null` if missing |
 | `listVersions(recipeId)` | `[{ version, createdAt }]`, oldest first |
-| `listForks(recipeId)` / `countForks(recipeId)` | Direct forks only |
+| `listForks(recipeId)` / `countForks(recipeId)` | Direct forks only (all of them; the routes filter private ones) |
 
 All methods are async. Ingredient and step order must be preserved exactly.
 
@@ -139,16 +178,20 @@ All methods are async. Ingredient and step order must be preserved exactly.
 | POST | `/auth/login` | – | `{ username, password }` | `200 { user }`. `401` on bad credentials (same message whether the username or the password is wrong). Username is case-insensitive |
 | POST | `/auth/logout` | – | – | `204` |
 | GET | `/auth/me` | – | – | `200 { user }`, or `401` if not logged in |
-| GET | `/recipes` | – | – | `200 { recipes: [{ id, title, author, forkCount, createdAt }] }`, newest first |
-| GET | `/recipes/:id` | – | – | `200 { recipe }` at the latest version. `?version=N` returns an older version (`400` if not a positive whole number, `404` if that version doesn't exist). `404` if the recipe doesn't exist |
+| GET | `/recipes` | – | – | `200 { recipes: [{ id, title, author, prepMinutes, cookMinutes, imageUrl, visibility, forkCount, createdAt }] }`, newest first. Deleted recipes and other users' private recipes are left out |
+| GET | `/recipes/:id` | – | – | `200 { recipe }` at the latest version. `?version=N` returns an older version (`400` if not a positive whole number, `404` if that version doesn't exist). `404` if the recipe doesn't exist, `403` if it's private and you aren't the author |
 | POST | `/recipes` | ✔ | Recipe (publish) | `201 { recipe }` at version 1 |
 | POST | `/recipes/:id/forks` | ✔ | optional `{ version }` | `201 { recipe }`, the new fork with `parent` set to the exact version copied. Without a body it copies the latest version. `400` if `version` isn't a positive whole number, `404` if that version doesn't exist. The frontend sends the version on screen, then opens the fork in the editor |
 | PUT | `/recipes/:id` | ✔ author | Recipe (edit) | `200 { recipe }`. New version only if ingredients or steps changed |
-| GET | `/recipes/:id/diff` | – | – | `200 { diff }`. `400` if the recipe is an original (not a fork). `404` if the recipe doesn't exist |
-| GET | `/recipes/:id/lineage` | – | – | `200 { lineage }`. `404` if the recipe doesn't exist |
+| DELETE | `/recipes/:id` | ✔ author | – | `204`. `403` if it isn't yours. See Deleted recipes |
+| GET | `/recipes/:id/image` | – | – | The uploaded photo's bytes. Same access rules as the recipe (`403` private, `410` deleted). `404` if it has no uploaded photo (a linked photo is loaded from its link) |
+| PUT | `/recipes/:id/image` | ✔ author | Image bytes with `Content-Type: image/jpeg`, `image/png`, `image/webp`, or `image/gif` (max 2 MB), **or** JSON `{ url }` (http/https link) | `200 { recipe }` with the new `imageUrl`. Replaces any existing photo. `400` if the bytes aren't that image type or the link is invalid, `413` if over 2 MB, `415` for other content types (SVG isn't allowed) |
+| DELETE | `/recipes/:id/image` | ✔ author | – | `204` |
+| GET | `/recipes/:id/diff` | – | – | `200 { diff }`. `400` if the recipe is an original (not a fork). `410` if its parent was deleted. `404` if the recipe doesn't exist, `403` if it's private and you aren't the author |
+| GET | `/recipes/:id/lineage` | – | – | `200 { lineage }`. `404` if the recipe doesn't exist, `403` if it's private and you aren't the author |
 
 Status: all endpoints work. Users, recipes, and login sessions are stored in SQLite
-(`db/swapchef.sqlite` by default, or `DATABASE_PATH` once the Render config is merged) and survive restarts.
+(`db/swapchef.sqlite` by default, or the `DATABASE_PATH` file on Render's disk) and survive restarts.
 
 On `PUT`, the frontend can send the whole form every time. A new version is only saved if the
 ingredients or steps actually differ from the latest version after validation (which trims text and
@@ -225,12 +268,15 @@ Compares the recipe's latest version with the parent version it was forked from.
 
 - `ancestors` is ordered from the original recipe down to the direct parent, and is empty for an original.
 - Each ancestor's `version` is the version that its child was forked from.
-- `forks` lists the direct forks only, oldest first.
+- `forks` lists the direct forks only, oldest first, leaving out private forks you can't see.
+- A private ancestor you can't see is `{ "id", "title": null, "author": null, "private": true, "version" }`.
+- A deleted recipe is `{ "id", "title": null, "author": null, "deleted": true }` (see Deleted recipes).
 - `current` has no `version` (it isn't a fork link).
 - Every node has an `id`, which the frontend uses to link to `/recipes/:id`.
 
 ## Open questions for the team
 
 1. Allowed unit list. Are there units to add or remove? (Emma's editor dropdown should use the same list.)
-2. Should `GET /recipes` also return `description` or times for the browse cards?
+2. ~~Should `GET /recipes` also return `description` or times for the browse cards?~~ It now returns
+   `prepMinutes`, `cookMinutes`, and `imageUrl`, so browse needs one request.
 3. Session store once SQLite is ready, for example `connect-sqlite3` or a sessions table owned by Aman's schema.

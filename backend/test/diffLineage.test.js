@@ -1,33 +1,6 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
-import { createApp } from '../src/app.js';
-import { createMemoryStore } from '../src/store/memoryStore.js';
-import { initializeDatabase } from '../src/store/database.js';
-import { createSQLiteStore } from '../src/store/sqliteStore.js';
-import { loggedInAgent, sampleRecipe } from './helpers.js';
-
-// Run every test against both stores so the routes behave the same on SQLite.
-const stores = {
-  memory: () => ({ store: createMemoryStore(), close: () => {} }),
-  sqlite: () => {
-    const db = initializeDatabase(':memory:');
-    return { store: createSQLiteStore(db), close: () => db.close() };
-  },
-};
-
-function bothStores(name, fn) {
-  for (const [kind, make] of Object.entries(stores)) {
-    test(`${name} [${kind}]`, async () => {
-      const { store, close } = make();
-      try {
-        await fn(createApp({ store }));
-      } finally {
-        close();
-      }
-    });
-  }
-}
+import { bothStores, loggedInAgent, sampleRecipe } from './helpers.js';
 
 // alice publishes #1, bob forks it (#2), carol forks bob's fork (#3), dave forks #1 (#4).
 async function family(app) {

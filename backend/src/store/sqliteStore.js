@@ -25,12 +25,14 @@ function mapRecipe(row) {
         description: row.description,
         prepMinutes: row.prep_minutes,
         cookMinutes: row.cook_minutes,
+        visibility: row.visibility,
         parent: row.parent_recipe_id == null ? null : {
             recipeId: row.parent_recipe_id,
             version: row.parent_version
         },
         createdAt: row.created_at,
-        updatedAt: row.updated_at
+        updatedAt: row.updated_at,
+        deletedAt: row.deleted_at ?? null
     };
 }
 
@@ -125,7 +127,7 @@ export function createSQLiteStore(db = initializeDatabase()) {
 
         async createRecipe({
             authorId, title, description,
-            prepMinutes, cookMinutes,
+            prepMinutes, cookMinutes, visibility = 'public',
             parent = null, ingredients, steps
         }) {
             const create = db.transaction(() => {
@@ -134,11 +136,11 @@ export function createSQLiteStore(db = initializeDatabase()) {
                 const result = db.prepare(`
             INSERT INTO recipes
             (author_id, title, description, prep_minutes,
-             cook_minutes, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+             cook_minutes, visibility, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
                     authorId, title, description,
-                    prepMinutes, cookMinutes,
+                    prepMinutes, cookMinutes, visibility,
                     timestamp, timestamp
                 );
 
@@ -212,6 +214,7 @@ export function createSQLiteStore(db = initializeDatabase()) {
             description = ?,
             prep_minutes = ?,
             cook_minutes = ?,
+            visibility = ?,
             updated_at = ?
         WHERE id = ?
     `).run(
@@ -219,12 +222,59 @@ export function createSQLiteStore(db = initializeDatabase()) {
                 fields.description ?? recipe.description,
                 fields.prepMinutes ?? recipe.prepMinutes,
                 fields.cookMinutes ?? recipe.cookMinutes,
+                fields.visibility ?? recipe.visibility,
                 now(),
                 id
             );
 
             return this.getRecipe(id);
         },
+
+        // Soft delete: the row, its versions, and fork links stay so lineage still works.
+        async deleteRecipe(id) {
+            const timestamp = now();
+            db.prepare(`
+                UPDATE recipes SET deleted_at = ?, updated_at = ?
+                WHERE id = ? AND deleted_at IS NULL
+            `).run(timestamp, timestamp, id);
+            return this.getRecipe(id);
+        },
+        // ---- Images ----
+
+        /** image is { mimeType, data: Buffer } for an upload, or { url } for a link. */
+        async setRecipeImage(recipeId, image) {
+            db.prepare(`
+                INSERT INTO recipe_images (recipe_id, mime_type, data, url, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(recipe_id) DO UPDATE SET
+                    mime_type = excluded.mime_type, data = excluded.data,
+                    url = excluded.url, updated_at = excluded.updated_at
+            `).run(recipeId, image.mimeType ?? null, image.data ?? null, image.url ?? null, now());
+            return this.getRecipeImageInfo(recipeId);
+        },
+
+        /** { url, updatedAt } without the image bytes (url is null for uploads), or null. */
+        async getRecipeImageInfo(recipeId) {
+            const row = db.prepare(`
+                SELECT url, updated_at FROM recipe_images WHERE recipe_id = ?
+            `).get(recipeId);
+            return row ? { url: row.url, updatedAt: row.updated_at } : null;
+        },
+
+        /** { mimeType, data, url, updatedAt }, or null. */
+        async getRecipeImage(recipeId) {
+            const row = db.prepare(`
+                SELECT mime_type, data, url, updated_at FROM recipe_images WHERE recipe_id = ?
+            `).get(recipeId);
+            return row
+                ? { mimeType: row.mime_type, data: row.data, url: row.url, updatedAt: row.updated_at }
+                : null;
+        },
+
+        async deleteRecipeImage(recipeId) {
+            db.prepare('DELETE FROM recipe_images WHERE recipe_id = ?').run(recipeId);
+        },
+
         // ---- Versions ----
 
         async addVersion(recipeId, { ingredients, steps }) {

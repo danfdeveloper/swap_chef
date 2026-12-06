@@ -11,7 +11,9 @@
  * Shapes:
  *   User    { id, username, email, passwordHash, createdAt }
  *   Recipe  { id, authorId, title, description, prepMinutes, cookMinutes,
- *             parent: { recipeId, version } | null, createdAt, updatedAt }
+ *             visibility: 'public' | 'private',
+ *             parent: { recipeId, version } | null, createdAt, updatedAt,
+ *             deletedAt: string | null }
  *   Version { version, ingredients: [{ quantity, unit, name }], steps: [string], createdAt }
  *
  * Title, description, and times live on the recipe; ingredients and steps live on a
@@ -27,6 +29,7 @@ export function createMemoryStore() {
   const users = [];
   const recipes = [];
   const versions = new Map(); // recipeId -> Version[] (index 0 is version 1)
+  const images = new Map(); // recipeId -> { mimeType, data, url, updatedAt }
   let nextUserId = 1;
   let nextRecipeId = 1;
 
@@ -66,7 +69,9 @@ export function createMemoryStore() {
      * Create a recipe and its version 1. For a fork, pass parent: { recipeId, version }.
      * @returns {Promise<Recipe>}
      */
-    async createRecipe({ authorId, title, description, prepMinutes, cookMinutes, parent = null, ingredients, steps }) {
+    async createRecipe({
+      authorId, title, description, prepMinutes, cookMinutes, visibility = 'public', parent = null, ingredients, steps,
+    }) {
       const timestamp = now();
       const recipe = {
         id: nextRecipeId++,
@@ -75,9 +80,11 @@ export function createMemoryStore() {
         description,
         prepMinutes,
         cookMinutes,
+        visibility,
         parent: parent ? { recipeId: parent.recipeId, version: parent.version } : null,
         createdAt: timestamp,
         updatedAt: timestamp,
+        deletedAt: null,
       };
       recipes.push(recipe);
       versions.set(recipe.id, [{ version: 1, ingredients: copy(ingredients), steps: copy(steps), createdAt: timestamp }]);
@@ -95,17 +102,52 @@ export function createMemoryStore() {
     },
 
     /**
-     * Update recipe-level fields (title, description, prepMinutes, cookMinutes) and bump
+     * Update recipe-level fields (title, description, prepMinutes, cookMinutes, visibility) and bump
      * updatedAt. Does not create a version.
      */
     async updateRecipe(id, fields) {
       const recipe = findRecipe(id);
       if (!recipe) return null;
-      for (const key of ['title', 'description', 'prepMinutes', 'cookMinutes']) {
+      for (const key of ['title', 'description', 'prepMinutes', 'cookMinutes', 'visibility']) {
         if (fields[key] !== undefined) recipe[key] = fields[key];
       }
       recipe.updatedAt = now();
       return copy(recipe);
+    },
+
+    /**
+     * Soft delete: sets deletedAt. The recipe, its versions, and its fork links stay, so
+     * getRecipe and listForks still return it and lineage can show it as deleted.
+     */
+    async deleteRecipe(id) {
+      const recipe = findRecipe(id);
+      if (!recipe) return null;
+      if (!recipe.deletedAt) recipe.deletedAt = recipe.updatedAt = now();
+      return copy(recipe);
+    },
+
+    // ---- Images ----
+
+    /** Set the recipe's photo: { mimeType, data: Buffer } for an upload, or { url } for a link. */
+    async setRecipeImage(recipeId, { mimeType = null, data = null, url = null }) {
+      images.set(recipeId, { mimeType, data: data && Buffer.from(data), url, updatedAt: now() });
+      return this.getRecipeImageInfo(recipeId);
+    },
+
+    /** { url, updatedAt } without the image bytes (url is null for uploads), or null. */
+    async getRecipeImageInfo(recipeId) {
+      const image = images.get(recipeId);
+      return image ? { url: image.url, updatedAt: image.updatedAt } : null;
+    },
+
+    /** { mimeType, data, url, updatedAt }, or null. */
+    async getRecipeImage(recipeId) {
+      const image = images.get(recipeId);
+      return image ? { ...image, data: image.data && Buffer.from(image.data) } : null;
+    },
+
+    async deleteRecipeImage(recipeId) {
+      images.delete(recipeId);
     },
 
     // ---- Versions ----

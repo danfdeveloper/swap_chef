@@ -15,6 +15,11 @@ CREATE TABLE IF NOT EXISTS recipes (
     description TEXT NOT NULL,
     prep_minutes INTEGER NOT NULL CHECK(prep_minutes >= 0),
     cook_minutes INTEGER NOT NULL CHECK(cook_minutes >= 0),
+    -- 'private' recipes are only visible to their author (enforced by the API).
+    visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public', 'private')),
+    -- Set when the author deletes it. The row stays so forks keep their parent link and the
+    -- family tree can show "deleted"; the API never returns a deleted recipe's content.
+    deleted_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -67,6 +72,19 @@ CREATE TABLE IF NOT EXISTS forks (
 
     FOREIGN KEY (parent_recipe_id, parent_version)
         REFERENCES recipe_versions(recipe_id, version)
+);
+
+-- One optional photo per recipe: either uploaded bytes or a link to an image elsewhere.
+-- Kept out of the recipes table so browsing never loads image data.
+CREATE TABLE IF NOT EXISTS recipe_images (
+    recipe_id INTEGER PRIMARY KEY REFERENCES recipes(id),
+    mime_type TEXT,
+    data BLOB,
+    url TEXT,
+    updated_at TEXT NOT NULL,
+
+    CHECK((data IS NOT NULL AND mime_type IS NOT NULL AND url IS NULL)
+       OR (data IS NULL AND mime_type IS NULL AND url IS NOT NULL))
 );
 
 CREATE INDEX IF NOT EXISTS forks_parent_idx

@@ -1,6 +1,7 @@
 /**
- * Recipe images stored in this browser (optional backlog feature).
- * Keys by recipe id; drafts use draft keys until publish.
+ * Photos kept in this browser: for unsaved drafts (by draft key) and mock data only.
+ * Published recipes' photos are stored by the API (`recipe.imageUrl`). Entries keyed by
+ * recipe id are leftovers from before that; the editor uploads one on the next save.
  */
 
 const STORAGE_KEY = 'swapchef.recipeImages.v1'

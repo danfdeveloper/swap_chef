@@ -32,6 +32,10 @@ export const ingredientSchema = z.object({
 
 const minutes = z.number().int().nonnegative().max(10080); // up to one week
 
+// 'private' recipes are only visible to their author.
+export const VISIBILITIES = ['public', 'private'];
+const visibility = z.enum(VISIBILITIES);
+
 // Full recipe body for publishing (POST /api/recipes).
 export const recipeSchema = z.object({
   title: z.string().trim().min(1).max(120),
@@ -40,6 +44,7 @@ export const recipeSchema = z.object({
   cookMinutes: minutes,
   ingredients: z.array(ingredientSchema).min(1).max(100),
   steps: z.array(z.string().trim().min(1).max(2000)).min(1).max(100),
+  visibility: visibility.default('public'),
 });
 
 // Edit body (PUT /api/recipes/:id). Any subset of fields; at least one required.
@@ -52,10 +57,18 @@ export const recipeUpdateSchema = z
     cookMinutes: minutes,
     ingredients: recipeSchema.shape.ingredients,
     steps: recipeSchema.shape.steps,
+    visibility,
   })
   .partial()
   .strict()
   .refine((body) => Object.keys(body).length > 0, { message: 'Provide at least one field to update' });
+
+// Linked photo (PUT /api/recipes/:id/image with JSON). Uploads send the image bytes instead.
+export const imageUrlSchema = z
+  .object({
+    url: z.url({ protocol: /^https?$/, message: 'Enter an http:// or https:// image link' }).max(2000),
+  })
+  .strict();
 
 // Fork body (POST /api/recipes/:id/forks). Optional: omit to fork the latest version.
 export const forkSchema = z

@@ -40,6 +40,16 @@ export function initializeDatabase(path = config.databasePath) {
                 parent_cook_minutes_snapshot = (SELECT cook_minutes FROM recipes WHERE id = parent_recipe_id)
             WHERE parent_title_snapshot IS NULL
         `);
+
+        // Recipes published before visibility existed stay public.
+        const recipeColumns = new Set(db.pragma('table_info(recipes)').map((column) => column.name));
+        if (!recipeColumns.has('visibility')) {
+            db.exec(`ALTER TABLE recipes ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'
+                CHECK(visibility IN ('public', 'private'))`);
+        }
+        if (!recipeColumns.has('deleted_at')) {
+            db.exec('ALTER TABLE recipes ADD COLUMN deleted_at TEXT');
+        }
     });
     migrate();
 

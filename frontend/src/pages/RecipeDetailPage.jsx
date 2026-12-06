@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ApiError, deleteRecipe, forkRecipe, getRecipe } from '../api/client'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import {
+  ApiError,
+  deleteRecipe,
+  forkRecipe,
+  getRecipe,
+  isApiUnavailable,
+  resolveImageUrl,
+  updateRecipe,
+} from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import LoadingBlock from '../components/LoadingBlock'
 import ServingScaler, {
@@ -25,11 +33,19 @@ function formatIngredient(ingredient, scale = 1) {
   return `${quantity}${unit} ${ingredient.name}`
 }
 
+/** The API hides the title of a parent that was deleted or is private to someone else. */
+function parentLabel(parent) {
+  if (parent.deleted) return 'a deleted recipe'
+  return parent.title ?? 'a private recipe'
+}
+
 function RecipeDetailPage() {
   const { id } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedVersion = searchParams.get('version')
   const navigate = useNavigate()
+  // Set by the editor when the recipe saved but its photo didn't.
+  const photoError = useLocation().state?.photoError
   const { user, isAuthenticated, loading: authLoading } = useAuth()
 
   const [recipe, setRecipe] = useState(null)
@@ -42,8 +58,9 @@ function RecipeDetailPage() {
   const [showLoginPrompt, setShowLoginPrompt] = useState(false)
   const [baseServings, setBaseServings] = useState('4')
   const [desiredServings, setDesiredServings] = useState('4')
-  const [recipeImage, setRecipeImageState] = useState(null)
   const [visibility, setVisibility] = useState(VISIBILITY.PUBLIC)
+  const [savingVisibility, setSavingVisibility] = useState(false)
+  const [visibilityError, setVisibilityError] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -61,7 +78,14 @@ function RecipeDetailPage() {
         setSource('api')
       } catch (error) {
         if (cancelled) return
-        const mock = getRecipeById(id)
+        // Private (403) or deleted (410): show the notice, never mock data.
+        if (error instanceof ApiError && (error.status === 403 || error.status === 410)) {
+          setRecipe(null)
+          setSource(error.status === 403 ? 'private' : 'deleted')
+          return
+        }
+        // Mock data only when the API can't be reached, never for a real answer like 404.
+        const mock = isApiUnavailable(error) ? getRecipeById(id) : null
         if (mock) {
           const versionNumber = requestedVersion ? Number(requestedVersion) : mock.version
           setRecipe({
@@ -71,10 +95,8 @@ function RecipeDetailPage() {
           setSource('mock')
           if (error instanceof ApiError && error.status === 501) {
             setErrorMessage('Recipe detail API is not implemented yet — showing mock data.')
-          } else if (error instanceof TypeError) {
+          } else {
             setErrorMessage('Could not reach the API — showing mock data.')
-          } else if (!(error instanceof ApiError && error.status === 404)) {
-            setErrorMessage(`${error.message || 'Failed to load recipe'} — showing mock data.`)
           }
         } else {
           setRecipe(null)
@@ -93,6 +115,8 @@ function RecipeDetailPage() {
   }, [id, requestedVersion])
 
   const isAuthor = Boolean(user && recipe && user.id === recipe.author.id)
+  // Photos come from the API; the browser copy is only for mock data.
+  const recipeImage = source === 'api' ? resolveImageUrl(recipe?.imageUrl) : getRecipeImage(id)
   const viewingHistorical =
     recipe &&
     recipe.versions?.length > 0 &&
@@ -109,19 +133,29 @@ function RecipeDetailPage() {
   }, [id, requestedVersion])
 
   useEffect(() => {
-    setRecipeImageState(getRecipeImage(id))
-  }, [id, recipe])
-
-  useEffect(() => {
     setVisibility(recipe ? resolveVisibility(recipe) : VISIBILITY.PUBLIC)
   }, [recipe])
 
-  function toggleVisibility() {
+  async function toggleVisibility() {
     if (!recipe || !isAuthor) return
     const next =
       visibility === VISIBILITY.PRIVATE ? VISIBILITY.PUBLIC : VISIBILITY.PRIVATE
-    setStoredVisibility(recipe.id, next)
-    setVisibility(next)
+    if (source !== 'api') {
+      // Mock data has no server copy, so keep the choice in this browser.
+      setStoredVisibility(recipe.id, next)
+      setVisibility(next)
+      return
+    }
+    setVisibilityError('')
+    setSavingVisibility(true)
+    try {
+      const data = await updateRecipe(recipe.id, { visibility: next })
+      setRecipe((current) => ({ ...current, visibility: data.recipe.visibility }))
+    } catch (error) {
+      setVisibilityError(error.message || 'Could not change who can see this recipe.')
+    } finally {
+      setSavingVisibility(false)
+    }
   }
 
   async function handleDelete() {
@@ -139,17 +173,11 @@ function RecipeDetailPage() {
       clearStoredVisibility(recipe.id)
       navigate('/', { replace: true })
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 501 || error.status === 404)) {
-        setDeleteError(
-          'Delete is ready in the UI, but the API route is not available yet.',
-        )
-      } else {
-        setDeleteError(
-          error instanceof ApiError
-            ? error.message
-            : 'Could not delete this recipe. Is the backend running?',
-        )
-      }
+      setDeleteError(
+        error instanceof ApiError
+          ? error.message
+          : 'Could not delete this recipe. Is the backend running?',
+      )
     } finally {
       setDeleting(false)
     }
@@ -221,6 +249,24 @@ function RecipeDetailPage() {
     )
   }
 
+  if (source === 'private' || source === 'deleted') {
+    return (
+      <section className="page page--narrow">
+        <div className="empty-state panel">
+          <h2>{source === 'private' ? 'This recipe is private' : 'This recipe was deleted'}</h2>
+          <p className="muted">
+            {source === 'private'
+              ? 'Only its author can view it.'
+              : 'Its author deleted it. Forks of it are still available.'}
+          </p>
+          <Link className="button button--secondary" to="/">
+            Back to browse
+          </Link>
+        </div>
+      </section>
+    )
+  }
+
   if (!recipe) {
     return (
       <section className="page">
@@ -282,7 +328,7 @@ function RecipeDetailPage() {
           <p className="eyebrow">
             Version {recipe.version}
             {recipe.parent
-              ? ` · forked from ${recipe.parent.title} (v${recipe.parent.version})`
+              ? ` · forked from ${parentLabel(recipe.parent)} (v${recipe.parent.version})`
               : ' · original recipe'}
           </p>
           <h1>{recipe.title}</h1>
@@ -324,11 +370,12 @@ function RecipeDetailPage() {
             type="button"
             className="button button--secondary"
             onClick={toggleVisibility}
+            disabled={savingVisibility}
           >
-            {isPrivate ? 'Make public' : 'Make private'}
+            {savingVisibility ? 'Saving…' : isPrivate ? 'Make public' : 'Make private'}
           </button>
         )}
-        {recipe.parent && (
+        {recipe.parent && !recipe.parent.deleted && (
           <Link className="button button--secondary" to={`/recipes/${recipe.id}/compare`}>
             Compare with parent
           </Link>
@@ -347,6 +394,20 @@ function RecipeDetailPage() {
           </button>
         )}
       </div>
+
+      {photoError && (
+        <div className="form-alert" role="alert">
+          <p className="form-alert__message">
+            The recipe was saved, but its photo wasn't: {photoError} Edit the recipe to try again.
+          </p>
+        </div>
+      )}
+
+      {visibilityError && (
+        <div className="form-alert" role="alert">
+          <p className="form-alert__message">{visibilityError}</p>
+        </div>
+      )}
 
       {deleteError && (
         <div className="form-alert" role="alert">
@@ -379,9 +440,13 @@ function RecipeDetailPage() {
       {recipe.parent && (
         <p className="parent-link">
           Parent:{' '}
-          <Link to={`/recipes/${recipe.parent.recipeId}`}>
-            {recipe.parent.title} (version {recipe.parent.version})
-          </Link>
+          {recipe.parent.deleted ? (
+            `${parentLabel(recipe.parent)} (version ${recipe.parent.version})`
+          ) : (
+            <Link to={`/recipes/${recipe.parent.recipeId}`}>
+              {parentLabel(recipe.parent)} (version {recipe.parent.version})
+            </Link>
+          )}
         </p>
       )}
 

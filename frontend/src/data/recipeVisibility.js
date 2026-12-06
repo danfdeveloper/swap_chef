@@ -1,9 +1,10 @@
 /**
  * Recipe visibility ("public" | "private").
  *
- * The API does not have a visibility field yet, so the choice is stored in this
- * browser (like recipe images). If the API starts returning `recipe.visibility`,
- * that value wins; see `resolveVisibility`.
+ * The API stores and enforces visibility: other users' private recipes are left out
+ * of browse and return 403. `recipe.visibility` from the API always wins (see
+ * `resolveVisibility`). The browser copy is only used for mock data when the API is
+ * unreachable.
  */
 
 export const VISIBILITY = {
