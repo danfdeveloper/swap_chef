@@ -166,12 +166,14 @@ export const mockRecipes = [
 export function getBrowseRecipes() {
   return [...mockRecipes]
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-    .map(({ id, title, author, forkCount, createdAt }) => ({
+    .map(({ id, title, author, forkCount, createdAt, prepMinutes, cookMinutes }) => ({
       id,
       title,
       author,
       forkCount,
       createdAt,
+      prepMinutes,
+      cookMinutes,
     }))
 }
 

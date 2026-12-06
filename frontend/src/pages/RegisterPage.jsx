@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import { FoodCluster } from '../components/FoodArt'
 import FormErrors from '../components/FormErrors'
 import LoadingBlock from '../components/LoadingBlock'
 
@@ -86,6 +87,7 @@ function RegisterPage() {
         <p className="page-lede">
           Create an account with a username, email, and password.
         </p>
+        <FoodCluster kinds={['carrot', 'tomato', 'herb']} size={42} className="page-header__art" />
       </header>
 
       <FormErrors error={error} fieldErrors={fieldErrors} />

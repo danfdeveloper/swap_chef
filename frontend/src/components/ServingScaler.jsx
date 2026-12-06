@@ -36,18 +36,25 @@ function ServingScaler({
       </div>
       <div className="serving-scaler__quick">
         <span className="muted">Quick multiply:</span>
-        <button type="button" className="button button--secondary button--small" onClick={() => setQuickMultiplier(0.5)}>
-          ½×
-        </button>
-        <button type="button" className="button button--secondary button--small" onClick={() => setQuickMultiplier(1)}>
-          1×
-        </button>
-        <button type="button" className="button button--secondary button--small" onClick={() => setQuickMultiplier(2)}>
-          2×
-        </button>
-        <button type="button" className="button button--secondary button--small" onClick={() => setQuickMultiplier(3)}>
-          3×
-        </button>
+        {[
+          { label: '½×', value: 0.5 },
+          { label: '1×', value: 1 },
+          { label: '2×', value: 2 },
+          { label: '3×', value: 3 },
+        ].map((option) => {
+          const active = Math.abs(scale - option.value) < 0.001
+          return (
+            <button
+              key={option.value}
+              type="button"
+              className={`button button--secondary button--small${active ? ' is-pressed' : ''}`}
+              aria-pressed={active}
+              onClick={() => setQuickMultiplier(option.value)}
+            >
+              {option.label}
+            </button>
+          )
+        })}
       </div>
       <p className="muted serving-scaler__note">
         Ingredients scaled by {formatScale(scale)}×

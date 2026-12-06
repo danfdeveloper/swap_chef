@@ -37,6 +37,9 @@ Data shapes: `frontend/src/data/shapes.js`, `frontend/DATA_SHAPES.md` (aligned w
 | `/login`, `/register` | Working auth forms |
 | `/recipes/:id/compare` | Read-only comparison vs parent (API + mock fallback) |
 | `/recipes/:id/lineage` | Family-tree / lineage with clickable nodes (API + mock fallback) |
+| Browse search/sort | Filter by title or author; sort newest, oldest, shortest total time, or most forks |
+| Detail actions | Share link; delete own recipe (UI ready; needs delete API) |
+| Editor image | Optional recipe photo (stored in this browser) |
 
 ### Quick demo path (frontend)
 
@@ -53,6 +56,7 @@ Data shapes: `frontend/src/data/shapes.js`, `frontend/DATA_SHAPES.md` (aligned w
 | --- | --- |
 | Save as draft | Stores incomplete create/edit forms in `localStorage`; open them from **My drafts** (`/drafts`) |
 | Serving multiplier | Scales displayed ingredient quantities by desired ÷ as-written servings |
+| Private / public (Finalize) | The editor's **Finalize** button saves a recipe as private or public; authors can flip it later with **Make private / Make public**. Private recipes are hidden from Browse and show a "private" notice to other users. **Stored in the browser only** (`localStorage`), so it is not real privacy until the API has a `visibility` field. The UI already prefers `recipe.visibility` from the API when it exists. |
 
 ## Backend (Node.js + Express)
 

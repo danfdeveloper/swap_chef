@@ -9,6 +9,7 @@ import {
 } from 'react-router-dom'
 import { ApiError, getRecipe, publishRecipe, updateRecipe } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import { FoodCluster } from '../components/FoodArt'
 import FormErrors from '../components/FormErrors'
 import LoadingBlock from '../components/LoadingBlock'
 import StatusBanner from '../components/StatusBanner'
@@ -20,6 +21,18 @@ import {
   saveDraft,
 } from '../data/drafts'
 import { getRecipeById } from '../data/mockRecipes'
+import {
+  clearRecipeImage,
+  fileToDataUrl,
+  getRecipeImage,
+  setRecipeImage,
+} from '../data/recipeImages'
+import {
+  VISIBILITY,
+  getStoredVisibility,
+  resolveVisibility,
+  setStoredVisibility,
+} from '../data/recipeVisibility'
 import { INGREDIENT_UNITS } from '../data/shapes'
 
 function emptyIngredient() {
@@ -75,6 +88,9 @@ function RecipeEditorPage() {
   const [fieldErrors, setFieldErrors] = useState({})
   const [forkBanner, setForkBanner] = useState('')
   const [draftMessage, setDraftMessage] = useState('')
+  const [imagePreview, setImagePreview] = useState(null)
+  const [imageUrlInput, setImageUrlInput] = useState('')
+  const [visibility, setVisibility] = useState(VISIBILITY.PUBLIC)
   const [activeDraftKey, setActiveDraftKey] = useState(
     resumeDraftKey ?? (isEditMode ? draftKeyForEdit(id) : null),
   )
@@ -99,7 +115,7 @@ function RecipeEditorPage() {
     })
     if (forkDraft.parent) {
       setForkBanner(
-        `Editing a fork draft of ${forkDraft.parent.title} (v${forkDraft.parent.version}). Publishing creates a new recipe once the API is ready.`,
+        `Editing a fork draft of ${forkDraft.parent.title} (v${forkDraft.parent.version}). Finalizing creates a new recipe once the API is ready.`,
       )
     }
   }, [forkDraft])
@@ -132,6 +148,9 @@ function RecipeEditorPage() {
           setIngredients,
           setSteps,
         })
+        const existingImage = getRecipeImage(id)
+        if (existingImage) setImagePreview(existingImage)
+        setVisibility(resolveVisibility(data.recipe))
       } catch (err) {
         if (cancelled) return
         const mock = getRecipeById(id)
@@ -144,6 +163,9 @@ function RecipeEditorPage() {
             setIngredients,
             setSteps,
           })
+          const existingImage = getRecipeImage(id)
+          if (existingImage) setImagePreview(existingImage)
+          setVisibility(getStoredVisibility(id))
           setLoadError(
             err instanceof ApiError && err.status === 501
               ? 'Edit API is not implemented yet — loaded mock recipe into the editor.'
@@ -181,11 +203,67 @@ function RecipeEditorPage() {
       setIngredients,
       setSteps,
     })
+    if (existing.image) setImagePreview(existing.image)
+    else {
+      const stored = getRecipeImage(resumeDraftKey)
+      if (stored) setImagePreview(stored)
+    }
+    if (existing.visibility === VISIBILITY.PRIVATE) setVisibility(VISIBILITY.PRIVATE)
+    else if (existing.visibility === VISIBILITY.PUBLIC) setVisibility(VISIBILITY.PUBLIC)
     setActiveDraftKey(resumeDraftKey)
     setDraftMessage(
-      `Resumed draft saved ${new Date(existing.savedAt).toLocaleString()}. Keep editing, then publish when ready.`,
+      `Resumed draft saved ${new Date(existing.savedAt).toLocaleString()}. Keep editing, then finalize when ready.`,
     )
   }, [resumeDraftKey, user, authLoading, loadingRecipe, forkDraft])
+
+  async function handleImageFileChange(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setFieldErrors((prev) => ({ ...prev, image: 'Choose an image file (JPG, PNG, WebP, etc.).' }))
+      return
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setFieldErrors((prev) => ({ ...prev, image: 'Keep images under 2 MB for local storage.' }))
+      return
+    }
+    try {
+      const dataUrl = await fileToDataUrl(file)
+      setImagePreview(dataUrl)
+      setImageUrlInput('')
+      setFieldErrors((prev) => {
+        const next = { ...prev }
+        delete next.image
+        return next
+      })
+    } catch {
+      setFieldErrors((prev) => ({ ...prev, image: 'Could not read that image file.' }))
+    }
+  }
+
+  function handleApplyImageUrl() {
+    const url = imageUrlInput.trim()
+    if (!url) {
+      setFieldErrors((prev) => ({ ...prev, image: 'Paste an image URL first.' }))
+      return
+    }
+    setImagePreview(url)
+    setFieldErrors((prev) => {
+      const next = { ...prev }
+      delete next.image
+      return next
+    })
+  }
+
+  function handleClearImage() {
+    setImagePreview(null)
+    setImageUrlInput('')
+    setFieldErrors((prev) => {
+      const next = { ...prev }
+      delete next.image
+      return next
+    })
+  }
 
   if (authLoading || loadingRecipe) {
     return (
@@ -269,6 +347,8 @@ function RecipeEditorPage() {
       cookMinutes,
       ingredients,
       steps,
+      image: imagePreview,
+      visibility,
     }
   }
 
@@ -278,6 +358,8 @@ function RecipeEditorPage() {
       activeDraftKey ?? (isEditMode ? draftKeyForEdit(id) : newCreateDraftKey())
     const saved = saveDraft(user.id, key, buildDraftPayload())
     setActiveDraftKey(key)
+    if (imagePreview) setRecipeImage(key, imagePreview)
+    else clearRecipeImage(key)
     setDraftMessage(
       `Draft saved locally at ${new Date(saved.savedAt).toLocaleString()}. View all under My drafts.`,
     )
@@ -291,7 +373,9 @@ function RecipeEditorPage() {
       return
     }
     clearDraft(user.id, activeDraftKey)
+    clearRecipeImage(activeDraftKey)
     if (!isEditMode) setActiveDraftKey(null)
+    setImagePreview(null)
     setDraftMessage('Local draft discarded.')
   }
 
@@ -320,7 +404,13 @@ function RecipeEditorPage() {
       const data = isEditMode
         ? await updateRecipe(id, payload)
         : await publishRecipe(payload)
-      if (user && activeDraftKey) clearDraft(user.id, activeDraftKey)
+      if (user && activeDraftKey) {
+        clearDraft(user.id, activeDraftKey)
+        clearRecipeImage(activeDraftKey)
+      }
+      if (imagePreview) setRecipeImage(data.recipe.id, imagePreview)
+      else clearRecipeImage(data.recipe.id)
+      setStoredVisibility(data.recipe.id, visibility)
       navigate(`/recipes/${data.recipe.id}`)
     } catch (err) {
       if (err instanceof ApiError) {
@@ -348,12 +438,12 @@ function RecipeEditorPage() {
       ? 'Edit your fork'
       : 'Edit recipe'
     : forkDraft
-      ? 'Publish forked recipe'
-      : 'Publish a recipe'
+      ? 'Finalize forked recipe'
+      : 'Create a recipe'
 
   const lede = isEditMode
     ? 'Title, description, and times update the recipe record. Ingredient or step changes create a new saved version.'
-    : 'Add a title, times, ingredient quantities/units, and ordered steps. The same editor is used for originals and forks.'
+    : 'Add a title, times, ingredient quantities/units, and ordered steps, then finalize it as private or public.'
 
   return (
     <section className="page page--narrow page--editor">
@@ -363,6 +453,11 @@ function RecipeEditorPage() {
             <h1>{heading}</h1>
             <p className="page-lede">{lede}</p>
             {user && <p className="muted">Signed in as {user.username}</p>}
+            <FoodCluster
+              kinds={['spoon', 'herb', 'carrot']}
+              size={40}
+              className="page-header__art"
+            />
           </div>
           {!isEditMode && (
             <button
@@ -412,6 +507,60 @@ function RecipeEditorPage() {
             <span className="field-error">{fieldErrors.description}</span>
           )}
         </label>
+
+        <fieldset className="form__fieldset">
+          <legend>Recipe image</legend>
+          <p className="muted">
+            Optional. Images are stored in this browser with the recipe (upload a file or
+            paste an image URL).
+          </p>
+          {imagePreview ? (
+            <img className="recipe-image-preview" src={imagePreview} alt="Recipe preview" />
+          ) : null}
+          <label className="form__field">
+            <span>Upload image</span>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handleImageFileChange}
+              disabled={submitting}
+            />
+          </label>
+          <div className="form__row form__row--two">
+            <label className="form__field">
+              <span>Or image URL</span>
+              <input
+                type="url"
+                value={imageUrlInput}
+                onChange={(event) => setImageUrlInput(event.target.value)}
+                placeholder="https://…"
+                disabled={submitting}
+              />
+            </label>
+            <div className="form__field form__field--actions">
+              <span className="form__spacer">Actions</span>
+              <div className="action-row action-row--tight">
+                <button
+                  type="button"
+                  className="button button--secondary button--small"
+                  onClick={handleApplyImageUrl}
+                  disabled={submitting}
+                >
+                  Use URL
+                </button>
+                <button
+                  type="button"
+                  className="button button--secondary button--small"
+                  onClick={handleClearImage}
+                  disabled={submitting || !imagePreview}
+                >
+                  Remove image
+                </button>
+              </div>
+            </div>
+          </div>
+          {fieldErrors.image && <span className="field-error">{fieldErrors.image}</span>}
+        </fieldset>
 
         <div className="form__row form__row--two">
           <label className="form__field">
@@ -554,15 +703,59 @@ function RecipeEditorPage() {
           </button>
         </fieldset>
 
+        <fieldset className="form__fieldset visibility-picker">
+          <legend>Who can see this recipe?</legend>
+          <div className="visibility-picker__options" role="radiogroup" aria-label="Recipe visibility">
+            <label
+              className={`visibility-option${
+                visibility === VISIBILITY.PRIVATE ? ' visibility-option--selected' : ''
+              }`}
+            >
+              <input
+                type="radio"
+                name="visibility"
+                value={VISIBILITY.PRIVATE}
+                checked={visibility === VISIBILITY.PRIVATE}
+                onChange={() => setVisibility(VISIBILITY.PRIVATE)}
+                disabled={submitting}
+              />
+              <span className="visibility-option__title">Private</span>
+              <span className="visibility-option__hint">
+                Finalized, but only you can see it. It stays out of Browse.
+              </span>
+            </label>
+            <label
+              className={`visibility-option${
+                visibility === VISIBILITY.PUBLIC ? ' visibility-option--selected' : ''
+              }`}
+            >
+              <input
+                type="radio"
+                name="visibility"
+                value={VISIBILITY.PUBLIC}
+                checked={visibility === VISIBILITY.PUBLIC}
+                onChange={() => setVisibility(VISIBILITY.PUBLIC)}
+                disabled={submitting}
+              />
+              <span className="visibility-option__title">Public</span>
+              <span className="visibility-option__hint">
+                Anyone can find it in Browse, view it, and fork it.
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
         <div className="action-row">
-          <button type="submit" className="button" disabled={submitting}>
+          <button type="submit" className="button button--cta" disabled={submitting}>
             {submitting
               ? isEditMode
                 ? 'Saving…'
-                : 'Publishing…'
+                : 'Finalizing…'
               : isEditMode
                 ? 'Save changes'
-                : 'Publish recipe'}
+                : visibility === VISIBILITY.PRIVATE
+                  ? 'Finalize as private'
+                  : 'Finalize & publish'}
           </button>
           <button
             type="button"
