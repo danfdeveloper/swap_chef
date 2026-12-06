@@ -449,6 +449,70 @@
   color: var(--accent-strong);
 }
 
+.chip--private {
+  background: #3b3a36;
+  color: #f7f5f1;
+}
+
+.chip--public {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* Private / public picker in the recipe editor */
+.visibility-picker__options {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem;
+}
+
+@media (min-width: 560px) {
+  .visibility-picker__options {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.visibility-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.75rem 0.9rem 0.8rem 2.4rem;
+  border: 2px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.visibility-option:hover {
+  border-color: var(--accent);
+}
+
+.visibility-option input {
+  position: absolute;
+  top: 0.95rem;
+  left: 0.85rem;
+  margin: 0;
+  accent-color: var(--accent-strong);
+}
+
+.visibility-option--selected {
+  border-color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.visibility-option__title {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.visibility-option__hint {
+  font-size: 0.85rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
 .action-row {
   display: flex;
   flex-wrap: wrap;

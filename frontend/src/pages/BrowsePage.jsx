@@ -7,6 +7,11 @@ import LoadingBlock from '../components/LoadingBlock'
 import StatusBanner from '../components/StatusBanner'
 import { getBrowseRecipes } from '../data/mockRecipes'
 import { getRecipeImage } from '../data/recipeImages'
+import {
+  VISIBILITY,
+  canViewRecipe,
+  resolveVisibility,
+} from '../data/recipeVisibility'
 
 const PLACEHOLDER_ART = ['tomato', 'bowl', 'lemon', 'carrot', 'pot', 'herb', 'leaf', 'spoon']
 
@@ -78,7 +83,7 @@ async function withTimes(recipes) {
 }
 
 function BrowsePage() {
-  const { isAuthenticated } = useAuth()
+  const { user, isAuthenticated } = useAuth()
   const [recipes, setRecipes] = useState([])
   const [source, setSource] = useState('loading')
   const [errorMessage, setErrorMessage] = useState('')
@@ -122,10 +127,16 @@ function BrowsePage() {
     }
   }, [])
 
+  // Private recipes are only listed for their author.
+  const viewable = useMemo(
+    () => recipes.filter((recipe) => canViewRecipe(recipe, user)),
+    [recipes, user],
+  )
+
   const visible = useMemo(() => {
-    const filtered = recipes.filter((recipe) => matchesQuery(recipe, search.trim()))
+    const filtered = viewable.filter((recipe) => matchesQuery(recipe, search.trim()))
     return sortRecipes(filtered, sortBy)
-  }, [recipes, search, sortBy])
+  }, [viewable, search, sortBy])
 
   return (
     <section className="page page--browse">
@@ -196,7 +207,7 @@ function BrowsePage() {
         </div>
       )}
 
-      {source !== 'loading' && recipes.length === 0 ? (
+      {source !== 'loading' && viewable.length === 0 ? (
         <div className="empty-state panel">
           <h2>No recipes yet</h2>
           <p className="muted">Be the first to publish something the team can fork.</p>
@@ -233,6 +244,9 @@ function BrowsePage() {
                     )}
                   </div>
                   <div className="recipe-card__meta">
+                    {resolveVisibility(recipe) === VISIBILITY.PRIVATE ? (
+                      <span className="chip chip--private">🔒 Private</span>
+                    ) : null}
                     {minutes != null ? <span className="chip">{minutes} min</span> : null}
                     <span className="chip chip--soft">
                       {recipe.forkCount} {recipe.forkCount === 1 ? 'fork' : 'forks'}

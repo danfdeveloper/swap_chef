@@ -12,6 +12,12 @@ import ShareRecipeButton from '../components/ShareRecipeButton'
 import StatusBanner from '../components/StatusBanner'
 import { getRecipeById } from '../data/mockRecipes'
 import { clearRecipeImage, getRecipeImage } from '../data/recipeImages'
+import {
+  VISIBILITY,
+  clearStoredVisibility,
+  resolveVisibility,
+  setStoredVisibility,
+} from '../data/recipeVisibility'
 
 function formatIngredient(ingredient, scale = 1) {
   const quantity = formatScaledQuantity(ingredient.quantity, scale)
@@ -37,6 +43,7 @@ function RecipeDetailPage() {
   const [baseServings, setBaseServings] = useState('4')
   const [desiredServings, setDesiredServings] = useState('4')
   const [recipeImage, setRecipeImageState] = useState(null)
+  const [visibility, setVisibility] = useState(VISIBILITY.PUBLIC)
 
   useEffect(() => {
     let cancelled = false
@@ -105,6 +112,18 @@ function RecipeDetailPage() {
     setRecipeImageState(getRecipeImage(id))
   }, [id, recipe])
 
+  useEffect(() => {
+    setVisibility(recipe ? resolveVisibility(recipe) : VISIBILITY.PUBLIC)
+  }, [recipe])
+
+  function toggleVisibility() {
+    if (!recipe || !isAuthor) return
+    const next =
+      visibility === VISIBILITY.PRIVATE ? VISIBILITY.PUBLIC : VISIBILITY.PRIVATE
+    setStoredVisibility(recipe.id, next)
+    setVisibility(next)
+  }
+
   async function handleDelete() {
     setDeleteError('')
     if (!recipe || !isAuthor) return
@@ -117,6 +136,7 @@ function RecipeDetailPage() {
     try {
       await deleteRecipe(recipe.id)
       clearRecipeImage(recipe.id)
+      clearStoredVisibility(recipe.id)
       navigate('/', { replace: true })
     } catch (error) {
       if (error instanceof ApiError && (error.status === 501 || error.status === 404)) {
@@ -217,6 +237,29 @@ function RecipeDetailPage() {
     )
   }
 
+  const isPrivate = visibility === VISIBILITY.PRIVATE
+
+  if (isPrivate && !isAuthor) {
+    if (authLoading) {
+      return (
+        <section className="page">
+          <LoadingBlock label="Checking access…" />
+        </section>
+      )
+    }
+    return (
+      <section className="page page--narrow">
+        <div className="empty-state panel">
+          <h2>This recipe is private</h2>
+          <p className="muted">Only its author can view it.</p>
+          <Link className="button button--secondary" to="/">
+            Back to browse
+          </Link>
+        </div>
+      </section>
+    )
+  }
+
   const totalTime = Number(recipe.prepMinutes) + Number(recipe.cookMinutes)
 
   return (
@@ -245,6 +288,9 @@ function RecipeDetailPage() {
           <h1>{recipe.title}</h1>
           <p className="page-lede">{recipe.description}</p>
           <div className="chip-row">
+            <span className={`chip ${isPrivate ? 'chip--private' : 'chip--public'}`}>
+              {isPrivate ? '🔒 Private' : 'Public'}
+            </span>
             <span className="chip">by {recipe.author.username}</span>
             <span className="chip">{totalTime} min</span>
             <span className="chip chip--soft">
@@ -272,7 +318,16 @@ function RecipeDetailPage() {
             Edit recipe
           </Link>
         )}
-        <ShareRecipeButton title={recipe.title} />
+        {!isPrivate && <ShareRecipeButton title={recipe.title} />}
+        {isAuthor && (
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={toggleVisibility}
+          >
+            {isPrivate ? 'Make public' : 'Make private'}
+          </button>
+        )}
         {recipe.parent && (
           <Link className="button button--secondary" to={`/recipes/${recipe.id}/compare`}>
             Compare with parent

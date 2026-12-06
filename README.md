@@ -56,6 +56,7 @@ Data shapes: `frontend/src/data/shapes.js`, `frontend/DATA_SHAPES.md` (aligned w
 | --- | --- |
 | Save as draft | Stores incomplete create/edit forms in `localStorage`; open them from **My drafts** (`/drafts`) |
 | Serving multiplier | Scales displayed ingredient quantities by desired ÷ as-written servings |
+| Private / public (Finalize) | The editor's **Finalize** button saves a recipe as private or public; authors can flip it later with **Make private / Make public**. Private recipes are hidden from Browse and show a "private" notice to other users. **Stored in the browser only** (`localStorage`), so it is not real privacy until the API has a `visibility` field. The UI already prefers `recipe.visibility` from the API when it exists. |
 
 ## Backend (Node.js + Express)
 

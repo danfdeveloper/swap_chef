@@ -27,6 +27,12 @@ import {
   getRecipeImage,
   setRecipeImage,
 } from '../data/recipeImages'
+import {
+  VISIBILITY,
+  getStoredVisibility,
+  resolveVisibility,
+  setStoredVisibility,
+} from '../data/recipeVisibility'
 import { INGREDIENT_UNITS } from '../data/shapes'
 
 function emptyIngredient() {
@@ -84,6 +90,7 @@ function RecipeEditorPage() {
   const [draftMessage, setDraftMessage] = useState('')
   const [imagePreview, setImagePreview] = useState(null)
   const [imageUrlInput, setImageUrlInput] = useState('')
+  const [visibility, setVisibility] = useState(VISIBILITY.PUBLIC)
   const [activeDraftKey, setActiveDraftKey] = useState(
     resumeDraftKey ?? (isEditMode ? draftKeyForEdit(id) : null),
   )
@@ -108,7 +115,7 @@ function RecipeEditorPage() {
     })
     if (forkDraft.parent) {
       setForkBanner(
-        `Editing a fork draft of ${forkDraft.parent.title} (v${forkDraft.parent.version}). Publishing creates a new recipe once the API is ready.`,
+        `Editing a fork draft of ${forkDraft.parent.title} (v${forkDraft.parent.version}). Finalizing creates a new recipe once the API is ready.`,
       )
     }
   }, [forkDraft])
@@ -143,6 +150,7 @@ function RecipeEditorPage() {
         })
         const existingImage = getRecipeImage(id)
         if (existingImage) setImagePreview(existingImage)
+        setVisibility(resolveVisibility(data.recipe))
       } catch (err) {
         if (cancelled) return
         const mock = getRecipeById(id)
@@ -157,6 +165,7 @@ function RecipeEditorPage() {
           })
           const existingImage = getRecipeImage(id)
           if (existingImage) setImagePreview(existingImage)
+          setVisibility(getStoredVisibility(id))
           setLoadError(
             err instanceof ApiError && err.status === 501
               ? 'Edit API is not implemented yet — loaded mock recipe into the editor.'
@@ -199,9 +208,11 @@ function RecipeEditorPage() {
       const stored = getRecipeImage(resumeDraftKey)
       if (stored) setImagePreview(stored)
     }
+    if (existing.visibility === VISIBILITY.PRIVATE) setVisibility(VISIBILITY.PRIVATE)
+    else if (existing.visibility === VISIBILITY.PUBLIC) setVisibility(VISIBILITY.PUBLIC)
     setActiveDraftKey(resumeDraftKey)
     setDraftMessage(
-      `Resumed draft saved ${new Date(existing.savedAt).toLocaleString()}. Keep editing, then publish when ready.`,
+      `Resumed draft saved ${new Date(existing.savedAt).toLocaleString()}. Keep editing, then finalize when ready.`,
     )
   }, [resumeDraftKey, user, authLoading, loadingRecipe, forkDraft])
 
@@ -337,6 +348,7 @@ function RecipeEditorPage() {
       ingredients,
       steps,
       image: imagePreview,
+      visibility,
     }
   }
 
@@ -398,6 +410,7 @@ function RecipeEditorPage() {
       }
       if (imagePreview) setRecipeImage(data.recipe.id, imagePreview)
       else clearRecipeImage(data.recipe.id)
+      setStoredVisibility(data.recipe.id, visibility)
       navigate(`/recipes/${data.recipe.id}`)
     } catch (err) {
       if (err instanceof ApiError) {
@@ -425,12 +438,12 @@ function RecipeEditorPage() {
       ? 'Edit your fork'
       : 'Edit recipe'
     : forkDraft
-      ? 'Publish forked recipe'
-      : 'Publish a recipe'
+      ? 'Finalize forked recipe'
+      : 'Create a recipe'
 
   const lede = isEditMode
     ? 'Title, description, and times update the recipe record. Ingredient or step changes create a new saved version.'
-    : 'Add a title, times, ingredient quantities/units, and ordered steps.'
+    : 'Add a title, times, ingredient quantities/units, and ordered steps, then finalize it as private or public.'
 
   return (
     <section className="page page--narrow page--editor">
@@ -690,15 +703,59 @@ function RecipeEditorPage() {
           </button>
         </fieldset>
 
+        <fieldset className="form__fieldset visibility-picker">
+          <legend>Who can see this recipe?</legend>
+          <div className="visibility-picker__options" role="radiogroup" aria-label="Recipe visibility">
+            <label
+              className={`visibility-option${
+                visibility === VISIBILITY.PRIVATE ? ' visibility-option--selected' : ''
+              }`}
+            >
+              <input
+                type="radio"
+                name="visibility"
+                value={VISIBILITY.PRIVATE}
+                checked={visibility === VISIBILITY.PRIVATE}
+                onChange={() => setVisibility(VISIBILITY.PRIVATE)}
+                disabled={submitting}
+              />
+              <span className="visibility-option__title">Private</span>
+              <span className="visibility-option__hint">
+                Finalized, but only you can see it. It stays out of Browse.
+              </span>
+            </label>
+            <label
+              className={`visibility-option${
+                visibility === VISIBILITY.PUBLIC ? ' visibility-option--selected' : ''
+              }`}
+            >
+              <input
+                type="radio"
+                name="visibility"
+                value={VISIBILITY.PUBLIC}
+                checked={visibility === VISIBILITY.PUBLIC}
+                onChange={() => setVisibility(VISIBILITY.PUBLIC)}
+                disabled={submitting}
+              />
+              <span className="visibility-option__title">Public</span>
+              <span className="visibility-option__hint">
+                Anyone can find it in Browse, view it, and fork it.
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
         <div className="action-row">
-          <button type="submit" className="button" disabled={submitting}>
+          <button type="submit" className="button button--cta" disabled={submitting}>
             {submitting
               ? isEditMode
                 ? 'Saving…'
-                : 'Publishing…'
+                : 'Finalizing…'
               : isEditMode
                 ? 'Save changes'
-                : 'Publish recipe'}
+                : visibility === VISIBILITY.PRIVATE
+                  ? 'Finalize as private'
+                  : 'Finalize & publish'}
           </button>
           <button
             type="button"
