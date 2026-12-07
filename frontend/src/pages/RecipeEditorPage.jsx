@@ -7,7 +7,17 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom'
-import { ApiError, getRecipe, publishRecipe, updateRecipe } from '../api/client'
+import {
+  ApiError,
+  deleteRecipeImage,
+  getRecipe,
+  isApiUnavailable,
+  linkRecipeImage,
+  publishRecipe,
+  resolveImageUrl,
+  updateRecipe,
+  uploadRecipeImage,
+} from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { FoodCluster } from '../components/FoodArt'
 import FormErrors from '../components/FormErrors'
@@ -89,6 +99,8 @@ function RecipeEditorPage() {
   const [forkBanner, setForkBanner] = useState('')
   const [draftMessage, setDraftMessage] = useState('')
   const [imagePreview, setImagePreview] = useState(null)
+  // The photo the server already has for this recipe, so saving only uploads a change.
+  const [savedImage, setSavedImage] = useState(null)
   const [imageUrlInput, setImageUrlInput] = useState('')
   const [visibility, setVisibility] = useState(VISIBILITY.PUBLIC)
   const [activeDraftKey, setActiveDraftKey] = useState(
@@ -148,12 +160,17 @@ function RecipeEditorPage() {
           setIngredients,
           setSteps,
         })
-        const existingImage = getRecipeImage(id)
+        const serverImage = resolveImageUrl(data.recipe.imageUrl)
+        setSavedImage(serverImage)
+        // A photo saved only in this browser (before photos were stored on the server) is
+        // loaded so that saving uploads it.
+        const existingImage = serverImage ?? getRecipeImage(id)
         if (existingImage) setImagePreview(existingImage)
         setVisibility(resolveVisibility(data.recipe))
       } catch (err) {
         if (cancelled) return
-        const mock = getRecipeById(id)
+        // Mock data only when the API can't be reached, never for a real answer like 404.
+        const mock = isApiUnavailable(err) ? getRecipeById(id) : null
         if (mock) {
           applyRecipeToForm(mock, {
             setTitle,
@@ -219,12 +236,13 @@ function RecipeEditorPage() {
   async function handleImageFileChange(event) {
     const file = event.target.files?.[0]
     if (!file) return
-    if (!file.type.startsWith('image/')) {
-      setFieldErrors((prev) => ({ ...prev, image: 'Choose an image file (JPG, PNG, WebP, etc.).' }))
+    // Same rules as the server.
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+      setFieldErrors((prev) => ({ ...prev, image: 'Choose a JPG, PNG, WebP, or GIF image.' }))
       return
     }
     if (file.size > 2 * 1024 * 1024) {
-      setFieldErrors((prev) => ({ ...prev, image: 'Keep images under 2 MB for local storage.' }))
+      setFieldErrors((prev) => ({ ...prev, image: 'Photos must be 2 MB or smaller.' }))
       return
     }
     try {
@@ -397,6 +415,7 @@ function RecipeEditorPage() {
         name: ingredient.name.trim(),
       })),
       steps: filledSteps,
+      visibility,
     }
 
     setSubmitting(true)
@@ -408,10 +427,22 @@ function RecipeEditorPage() {
         clearDraft(user.id, activeDraftKey)
         clearRecipeImage(activeDraftKey)
       }
-      if (imagePreview) setRecipeImage(data.recipe.id, imagePreview)
-      else clearRecipeImage(data.recipe.id)
+      // Save the photo on the server if it changed. The recipe is already saved, so a photo
+      // failure is reported on the recipe page instead of blocking the save.
+      let photoError = null
+      if (imagePreview !== savedImage) {
+        try {
+          if (!imagePreview) await deleteRecipeImage(data.recipe.id)
+          else if (imagePreview.startsWith('data:')) {
+            await uploadRecipeImage(data.recipe.id, imagePreview)
+          } else await linkRecipeImage(data.recipe.id, imagePreview)
+        } catch (photoErr) {
+          photoError = photoErr.message || 'The upload failed.'
+        }
+      }
+      clearRecipeImage(data.recipe.id)
       setStoredVisibility(data.recipe.id, visibility)
-      navigate(`/recipes/${data.recipe.id}`)
+      navigate(`/recipes/${data.recipe.id}`, photoError ? { state: { photoError } } : undefined)
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err)
@@ -511,8 +542,8 @@ function RecipeEditorPage() {
         <fieldset className="form__fieldset">
           <legend>Recipe image</legend>
           <p className="muted">
-            Optional. Images are stored in this browser with the recipe (upload a file or
-            paste an image URL).
+            Optional. Upload a JPG, PNG, WebP, or GIF (up to 2 MB) or paste an image link.
+            Everyone who can see the recipe sees the photo.
           </p>
           {imagePreview ? (
             <img className="recipe-image-preview" src={imagePreview} alt="Recipe preview" />

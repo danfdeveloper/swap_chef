@@ -1,9 +1,24 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ApiError, getRecipeLineage } from '../api/client'
+import { ApiError, getRecipeLineage, isApiUnavailable } from '../api/client'
 import LoadingBlock from '../components/LoadingBlock'
 import StatusBanner from '../components/StatusBanner'
 import { getRecipeLineage as getMockLineage } from '../data/mockRecipes'
+
+/**
+ * The API hides the title and author of recipes that were deleted or that are private
+ * to someone else. They keep their place in the tree but aren't links.
+ */
+function HiddenNode({ node, meta }) {
+  return (
+    <span className="tree-node">
+      <span className="tree-node__title">
+        {node.deleted ? '🗑️ Deleted recipe' : '🔒 Private recipe'}
+      </span>
+      {meta && <span className="tree-node__meta">{meta}</span>}
+    </span>
+  )
+}
 
 function FamilyTreePage() {
   const { id } = useParams()
@@ -26,16 +41,15 @@ function FamilyTreePage() {
         setSource('api')
       } catch (error) {
         if (cancelled) return
-        const mock = getMockLineage(id)
+        // Mock data only when the API can't be reached, never for a real answer like 404.
+        const mock = isApiUnavailable(error) ? getMockLineage(id) : null
         if (mock) {
           setLineage(mock)
           setSource('mock')
           if (error instanceof ApiError && error.status === 501) {
             setMessage('Lineage API is not implemented yet — showing mock family tree.')
-          } else if (error instanceof TypeError) {
-            setMessage('Could not reach the API — showing mock family tree.')
           } else {
-            setMessage(`${error.message || 'Failed to load lineage'} — showing mock family tree.`)
+            setMessage('Could not reach the API — showing mock family tree.')
           }
         } else {
           setLineage(null)
@@ -100,13 +114,20 @@ function FamilyTreePage() {
           <ol className="tree-chain">
             {ancestors.map((node, index) => (
               <li key={node.id} className="tree-chain__item">
-                <Link className="tree-node" to={`/recipes/${node.id}`}>
-                  <span className="tree-node__title">{node.title}</span>
-                  <span className="tree-node__meta">
-                    by {node.author.username}
-                    {node.version != null ? ` · forked as v${node.version}` : ''}
-                  </span>
-                </Link>
+                {node.deleted || node.private ? (
+                  <HiddenNode
+                    node={node}
+                    meta={node.version != null ? `forked as v${node.version}` : ''}
+                  />
+                ) : (
+                  <Link className="tree-node" to={`/recipes/${node.id}`}>
+                    <span className="tree-node__title">{node.title}</span>
+                    <span className="tree-node__meta">
+                      by {node.author.username}
+                      {node.version != null ? ` · forked as v${node.version}` : ''}
+                    </span>
+                  </Link>
+                )}
                 {index < ancestors.length - 1 && (
                   <span className="tree-chain__connector" aria-hidden="true">
                     ↓
@@ -139,10 +160,14 @@ function FamilyTreePage() {
           <ul className="tree-forks">
             {forks.map((node) => (
               <li key={node.id}>
-                <Link className="tree-node" to={`/recipes/${node.id}`}>
-                  <span className="tree-node__title">{node.title}</span>
-                  <span className="tree-node__meta">by {node.author.username}</span>
-                </Link>
+                {node.deleted || node.private ? (
+                  <HiddenNode node={node} />
+                ) : (
+                  <Link className="tree-node" to={`/recipes/${node.id}`}>
+                    <span className="tree-node__title">{node.title}</span>
+                    <span className="tree-node__meta">by {node.author.username}</span>
+                  </Link>
+                )}
               </li>
             ))}
           </ul>
@@ -153,9 +178,11 @@ function FamilyTreePage() {
         <Link className="button button--secondary" to={`/recipes/${current.id}`}>
           Back to recipe
         </Link>
-        <Link className="button button--secondary" to={`/recipes/${current.id}/compare`}>
-          Compare with parent
-        </Link>
+        {!ancestors.at(-1)?.deleted && (
+          <Link className="button button--secondary" to={`/recipes/${current.id}/compare`}>
+            Compare with parent
+          </Link>
+        )}
       </div>
     </section>
   )

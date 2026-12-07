@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ApiError, getRecipe, listRecipes } from '../api/client'
+import { ApiError, getRecipe, isApiUnavailable, listRecipes, resolveImageUrl } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import FoodArt, { FoodCluster } from '../components/FoodArt'
 import LoadingBlock from '../components/LoadingBlock'
@@ -105,6 +105,13 @@ function BrowsePage() {
         setErrorMessage('')
       } catch (error) {
         if (cancelled) return
+        // Mock data only when the API can't be reached.
+        if (!isApiUnavailable(error)) {
+          setRecipes([])
+          setSource('error')
+          setErrorMessage(error.message || 'Failed to load recipes.')
+          return
+        }
         setRecipes(getBrowseRecipes())
         setSource('mock')
         if (error instanceof ApiError && error.status === 501) {
@@ -226,7 +233,9 @@ function BrowsePage() {
       ) : source !== 'loading' ? (
         <ul className="recipe-grid">
           {visible.map((recipe) => {
-            const image = getRecipeImage(recipe.id)
+            // Photos come from the API; the browser copy is only for mock data.
+            const image =
+              source === 'api' ? resolveImageUrl(recipe.imageUrl) : getRecipeImage(recipe.id)
             const minutes = totalMinutes(recipe)
             return (
               <li key={recipe.id} className="recipe-card">

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ApiError, getRecipeDiff } from '../api/client'
+import { ApiError, getRecipeDiff, isApiUnavailable } from '../api/client'
 import LoadingBlock from '../components/LoadingBlock'
 import StatusBanner from '../components/StatusBanner'
 import { getRecipeDiff as getMockDiff } from '../data/mockRecipes'
@@ -46,20 +46,16 @@ function ComparePage() {
         setSource('api')
       } catch (error) {
         if (cancelled) return
-        const mock = getMockDiff(id)
+        // Mock data only when the API can't be reached. A real answer (original recipe,
+        // private, deleted parent, not found) is shown as the reason there's no comparison.
+        const mock = isApiUnavailable(error) ? getMockDiff(id) : null
         if (mock) {
           setDiff(mock)
           setSource('mock')
           if (error instanceof ApiError && error.status === 501) {
             setMessage('Diff API is not implemented yet — showing mock comparison.')
-          } else if (error instanceof ApiError && error.status === 400) {
-            setFatal(error.message || 'This recipe cannot be compared.')
-            setDiff(null)
-            setSource('missing')
-          } else if (error instanceof TypeError) {
-            setMessage('Could not reach the API — showing mock comparison.')
           } else {
-            setMessage(`${error.message || 'Failed to load diff'} — showing mock comparison.`)
+            setMessage('Could not reach the API — showing mock comparison.')
           }
         } else {
           setDiff(null)

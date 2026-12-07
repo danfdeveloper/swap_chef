@@ -22,7 +22,7 @@ npm run dev
 
 Then open the URL Vite prints (usually `http://localhost:5173`).
 
-Vite proxies `/api` to `http://localhost:3000`. Browse calls the live API and falls back to mock data if the backend is down or still returning `501`. Auth + publish forms post to the API with cookies (`credentials: 'include'`).
+Vite proxies `/api` to `http://localhost:3000`. Pages call the live API and fall back to mock data only if the API can't be reached (backend down); a real answer such as "not found", "private", or "deleted" is shown as-is. Auth + publish forms post to the API with cookies (`credentials: 'include'`).
 
 Data shapes: `frontend/src/data/shapes.js`, `frontend/DATA_SHAPES.md` (aligned with `docs/API.md`).
 
@@ -38,8 +38,8 @@ Data shapes: `frontend/src/data/shapes.js`, `frontend/DATA_SHAPES.md` (aligned w
 | `/recipes/:id/compare` | Read-only comparison vs parent (API + mock fallback) |
 | `/recipes/:id/lineage` | Family-tree / lineage with clickable nodes (API + mock fallback) |
 | Browse search/sort | Filter by title or author; sort newest, oldest, shortest total time, or most forks |
-| Detail actions | Share link; delete own recipe (UI ready; needs delete API) |
-| Editor image | Optional recipe photo (stored in this browser) |
+| Detail actions | Share link; delete own recipe (forks stay, and show it as deleted in their family tree with no diff) |
+| Editor image | Optional recipe photo: upload (JPG/PNG/WebP/GIF, up to 2 MB) or an image link, saved on the server so everyone who can see the recipe sees it |
 
 ### Quick demo path (frontend)
 
@@ -56,7 +56,7 @@ Data shapes: `frontend/src/data/shapes.js`, `frontend/DATA_SHAPES.md` (aligned w
 | --- | --- |
 | Save as draft | Stores incomplete create/edit forms in `localStorage`; open them from **My drafts** (`/drafts`) |
 | Serving multiplier | Scales displayed ingredient quantities by desired ÷ as-written servings |
-| Private / public (Finalize) | The editor's **Finalize** button saves a recipe as private or public; authors can flip it later with **Make private / Make public**. Private recipes are hidden from Browse and show a "private" notice to other users. **Stored in the browser only** (`localStorage`), so it is not real privacy until the API has a `visibility` field. The UI already prefers `recipe.visibility` from the API when it exists. |
+| Private / public (Finalize) | The editor's **Finalize** button saves a recipe as private or public; authors can flip it later with **Make private / Make public**. The API stores and enforces it: other users' private recipes are left out of Browse, fork lists, and fork counts, and opening one (detail, compare, family tree, fork, edit) returns `403`, which the UI shows as a "private" notice. |
 
 ## Backend (Node.js + Express)
 

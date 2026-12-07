@@ -18,6 +18,11 @@ export function errorHandler(err, req, res, next) {
     return res.status(400).json({ error: { message: 'Invalid JSON body' } });
   }
 
+  // Body over the size limit (100 KB for JSON, 2 MB for recipe photos)
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: { message: 'That upload is too large. Photos must be 2 MB or smaller.' } });
+  }
+
   // Deliberate errors (HttpError, or 4xx errors from Express/body-parser that mark themselves
   // safe to show) keep their status and message, including 501 "Not implemented yet".
   if (err instanceof HttpError || (err.expose && err.status < 500)) {

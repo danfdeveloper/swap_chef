@@ -42,7 +42,11 @@ test('browse is public and lists newest first with author and fork count', async
   const original = res.body.recipes.find((r) => r.id === 1);
   assert.equal(original.forkCount, 1);
   assert.deepEqual(original.author, { id: 1, username: 'chef_dan' });
-  assert.deepEqual(Object.keys(original).sort(), ['author', 'createdAt', 'forkCount', 'id', 'title']);
+  assert.deepEqual(Object.keys(original).sort(), [
+    'author', 'cookMinutes', 'createdAt', 'forkCount', 'id', 'imageUrl', 'prepMinutes', 'title', 'visibility',
+  ]);
+  // Times are in the list so browse can show and sort by them without loading each recipe.
+  assert.deepEqual([original.prepMinutes, original.cookMinutes, original.imageUrl], [15, 10, null]);
 });
 
 test('detail is public; bad or missing IDs and versions are handled', async () => {
