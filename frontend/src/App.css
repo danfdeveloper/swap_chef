@@ -583,6 +583,22 @@
   font-size: 0.9rem;
 }
 
+.like-control {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.like-control__status {
+  font-size: 0.9rem;
+}
+
+.chip--liked {
+  background: color-mix(in srgb, var(--accent-strong) 18%, var(--accent-soft));
+  color: var(--accent-strong);
+}
+
 .form__spacer {
   visibility: hidden;
   font-size: 0.95rem;
@@ -1019,6 +1035,22 @@
 
 .page--editor .form__fieldset {
   overflow: hidden;
+}
+
+.import-strip__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: stretch;
+}
+
+.import-strip__field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.import-strip__row .button {
+  align-self: flex-end;
 }
 
 .page--editor .form__field--actions {

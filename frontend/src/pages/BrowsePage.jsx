@@ -7,6 +7,7 @@ import LoadingBlock from '../components/LoadingBlock'
 import StatusBanner from '../components/StatusBanner'
 import { getBrowseRecipes } from '../data/mockRecipes'
 import { getRecipeImage } from '../data/recipeImages'
+import { resolveLikeCount, resolveLiked } from '../data/recipeLikes'
 import {
   VISIBILITY,
   canViewRecipe,
@@ -20,6 +21,7 @@ const SORT_OPTIONS = [
   { value: 'oldest', label: 'Oldest first' },
   { value: 'shortest', label: 'Shortest time' },
   { value: 'forks', label: 'Most forks' },
+  { value: 'likes', label: 'Most likes' },
 ]
 
 function totalMinutes(recipe) {
@@ -50,6 +52,9 @@ function sortRecipes(list, sortBy) {
     }
     if (sortBy === 'forks') {
       return (b.forkCount ?? 0) - (a.forkCount ?? 0) || new Date(b.createdAt) - new Date(a.createdAt)
+    }
+    if (sortBy === 'likes') {
+      return resolveLikeCount(b) - resolveLikeCount(a) || new Date(b.createdAt) - new Date(a.createdAt)
     }
     if (sortBy === 'shortest') {
       const aTime = totalMinutes(a)
@@ -84,6 +89,13 @@ async function withTimes(recipes) {
 
 function BrowsePage() {
   const { user, isAuthenticated } = useAuth()
+  // Re-read when Browse remounts after liking on a detail page.
+  const [likeTick, setLikeTick] = useState(0)
+  useEffect(() => {
+    const onFocus = () => setLikeTick((n) => n + 1)
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
   const [recipes, setRecipes] = useState([])
   const [source, setSource] = useState('loading')
   const [errorMessage, setErrorMessage] = useState('')
@@ -141,9 +153,10 @@ function BrowsePage() {
   )
 
   const visible = useMemo(() => {
+    void likeTick
     const filtered = viewable.filter((recipe) => matchesQuery(recipe, search.trim()))
     return sortRecipes(filtered, sortBy)
-  }, [viewable, search, sortBy])
+  }, [viewable, search, sortBy, likeTick])
 
   return (
     <section className="page page--browse">
@@ -237,6 +250,8 @@ function BrowsePage() {
             const image =
               source === 'api' ? resolveImageUrl(recipe.imageUrl) : getRecipeImage(recipe.id)
             const minutes = totalMinutes(recipe)
+            const likes = resolveLikeCount(recipe)
+            const liked = resolveLiked(recipe, user?.id)
             return (
               <li key={recipe.id} className="recipe-card">
                 <Link to={`/recipes/${recipe.id}`} className="recipe-card__link">
@@ -259,6 +274,9 @@ function BrowsePage() {
                     {minutes != null ? <span className="chip">{minutes} min</span> : null}
                     <span className="chip chip--soft">
                       {recipe.forkCount} {recipe.forkCount === 1 ? 'fork' : 'forks'}
+                    </span>
+                    <span className={`chip chip--soft${liked ? ' chip--liked' : ''}`}>
+                      {liked ? '♥' : '♡'} {likes}
                     </span>
                   </div>
                   <h3 className="recipe-card__title">{recipe.title}</h3>

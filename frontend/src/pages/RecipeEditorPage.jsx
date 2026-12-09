@@ -11,6 +11,7 @@ import {
   ApiError,
   deleteRecipeImage,
   getRecipe,
+  importRecipeFromUrl,
   isApiUnavailable,
   linkRecipeImage,
   publishRecipe,
@@ -102,6 +103,9 @@ function RecipeEditorPage() {
   // The photo the server already has for this recipe, so saving only uploads a change.
   const [savedImage, setSavedImage] = useState(null)
   const [imageUrlInput, setImageUrlInput] = useState('')
+  const [importUrl, setImportUrl] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [importMessage, setImportMessage] = useState('')
   const [visibility, setVisibility] = useState(VISIBILITY.PUBLIC)
   const [activeDraftKey, setActiveDraftKey] = useState(
     resumeDraftKey ?? (isEditMode ? draftKeyForEdit(id) : null),
@@ -281,6 +285,79 @@ function RecipeEditorPage() {
       delete next.image
       return next
     })
+  }
+
+  async function handleImportFromUrl() {
+    const url = importUrl.trim()
+    if (!url) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        importUrl: 'Paste a recipe link first.',
+      }))
+      return
+    }
+
+    setImporting(true)
+    setImportMessage('')
+    setError(null)
+    setFieldErrors((prev) => {
+      const next = { ...prev }
+      delete next.importUrl
+      return next
+    })
+
+    try {
+      const data = await importRecipeFromUrl(url)
+      const draft = data.draft
+      applyRecipeToForm(draft, {
+        setTitle,
+        setDescription,
+        setPrepMinutes,
+        setCookMinutes,
+        setIngredients,
+        setSteps,
+      })
+      if (draft.imageUrl) {
+        setImagePreview(draft.imageUrl)
+        setImageUrlInput(draft.imageUrl)
+      }
+      let host = 'that page'
+      try {
+        host = new URL(data.source?.url || url).hostname.replace(/^www\./, '')
+      } catch {
+        // keep fallback label
+      }
+      const method =
+        data.source?.method === 'ai' ? 'AI extraction' : 'structured recipe data'
+      setImportMessage(
+        `Filled from ${host} (${method}). Review the fields, then finalize when ready.`,
+      )
+      setDraftMessage('')
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
+        setError({
+          message:
+            'Import from link is ready in the UI, but the API route is not available yet.',
+          details: [],
+        })
+      } else if (err instanceof ApiError) {
+        setError(err)
+        if (err.status === 401) {
+          navigate('/login', {
+            replace: true,
+            state: { from: '/recipes/new' },
+          })
+        }
+      } else {
+        setError({
+          message:
+            'Could not reach the API. Start the backend on port 3000, then try again.',
+          details: [],
+        })
+      }
+    } finally {
+      setImporting(false)
+    }
   }
 
   if (authLoading || loadingRecipe) {
@@ -474,7 +551,7 @@ function RecipeEditorPage() {
 
   const lede = isEditMode
     ? 'Title, description, and times update the recipe record. Ingredient or step changes create a new saved version.'
-    : 'Add a title, times, ingredient quantities/units, and ordered steps, then finalize it as private or public.'
+    : 'Import from a recipe link or fill the form yourself, then finalize as private or public.'
 
   return (
     <section className="page page--narrow page--editor">
@@ -502,6 +579,7 @@ function RecipeEditorPage() {
         </div>
         <StatusBanner>{forkBanner}</StatusBanner>
         <StatusBanner>{draftMessage}</StatusBanner>
+        <StatusBanner>{importMessage}</StatusBanner>
         {loadError && title ? <StatusBanner>{loadError}</StatusBanner> : null}
         <p className="muted">
           Use <strong>Save as draft</strong> anytime. Drafts stay in this browser — open them
@@ -512,6 +590,41 @@ function RecipeEditorPage() {
       <FormErrors error={error} fieldErrors={fieldErrors} />
 
       <form className="form" onSubmit={handleSubmit} noValidate>
+        {!isEditMode && (
+          <fieldset className="form__fieldset import-strip">
+            <legend>Import from a link</legend>
+            <p className="muted">
+              Paste a recipe URL to fill this form automatically. Review everything before
+              finalizing — nothing is published until you choose private or public below.
+            </p>
+            <div className="import-strip__row">
+              <label className="form__field import-strip__field">
+                <span className="visually-hidden">Recipe URL</span>
+                <input
+                  type="url"
+                  name="importUrl"
+                  value={importUrl}
+                  onChange={(event) => setImportUrl(event.target.value)}
+                  placeholder="https://…"
+                  disabled={importing || submitting}
+                  autoComplete="off"
+                />
+              </label>
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={handleImportFromUrl}
+                disabled={importing || submitting}
+              >
+                {importing ? 'Importing…' : 'Import from link'}
+              </button>
+            </div>
+            {fieldErrors.importUrl && (
+              <span className="field-error">{fieldErrors.importUrl}</span>
+            )}
+          </fieldset>
+        )}
+
         <label className="form__field">
           <span>Title</span>
           <input

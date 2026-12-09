@@ -16,10 +16,12 @@ import ServingScaler, {
   formatScaledQuantity,
 } from '../components/ServingScaler'
 import FoodArt from '../components/FoodArt'
+import LikeRecipeButton from '../components/LikeRecipeButton'
 import ShareRecipeButton from '../components/ShareRecipeButton'
 import StatusBanner from '../components/StatusBanner'
 import { getRecipeById } from '../data/mockRecipes'
 import { clearRecipeImage, getRecipeImage } from '../data/recipeImages'
+import { clearStoredLikes, resolveLikeCount } from '../data/recipeLikes'
 import {
   VISIBILITY,
   clearStoredVisibility,
@@ -61,6 +63,7 @@ function RecipeDetailPage() {
   const [visibility, setVisibility] = useState(VISIBILITY.PUBLIC)
   const [savingVisibility, setSavingVisibility] = useState(false)
   const [visibilityError, setVisibilityError] = useState('')
+  const [likeCount, setLikeCount] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -136,6 +139,10 @@ function RecipeDetailPage() {
     setVisibility(recipe ? resolveVisibility(recipe) : VISIBILITY.PUBLIC)
   }, [recipe])
 
+  useEffect(() => {
+    setLikeCount(recipe ? resolveLikeCount(recipe) : 0)
+  }, [recipe])
+
   async function toggleVisibility() {
     if (!recipe || !isAuthor) return
     const next =
@@ -171,6 +178,7 @@ function RecipeDetailPage() {
       await deleteRecipe(recipe.id)
       clearRecipeImage(recipe.id)
       clearStoredVisibility(recipe.id)
+      clearStoredLikes(recipe.id)
       navigate('/', { replace: true })
     } catch (error) {
       setDeleteError(
@@ -343,6 +351,9 @@ function RecipeDetailPage() {
               {recipe.forkCount} {recipe.forkCount === 1 ? 'fork' : 'forks'}
             </span>
             <span className="chip chip--soft">
+              {likeCount} {likeCount === 1 ? 'like' : 'likes'}
+            </span>
+            <span className="chip chip--soft">
               prep {recipe.prepMinutes} · cook {recipe.cookMinutes}
             </span>
           </div>
@@ -359,6 +370,10 @@ function RecipeDetailPage() {
         <button type="button" className="button button--cta" onClick={handleFork} disabled={forking}>
           {forking ? 'Forking…' : 'Fork recipe'}
         </button>
+        <LikeRecipeButton
+          recipe={recipe}
+          onChange={({ count }) => setLikeCount(count)}
+        />
         {isAuthor && (
           <Link className="button button--secondary" to={`/recipes/${recipe.id}/edit`}>
             Edit recipe

@@ -94,6 +94,18 @@ export function publishRecipe(payload) {
 }
 
 /**
+ * Prefill the create form from a public recipe URL.
+ * Expects POST /api/recipes/import → { draft, source }.
+ * @param {string} url
+ */
+export function importRecipeFromUrl(url) {
+  return apiRequest('/recipes/import', {
+    method: 'POST',
+    body: JSON.stringify({ url }),
+  })
+}
+
+/**
  * Fork a recipe. Pass the version being viewed to fork that exact version;
  * omit it to fork the latest.
  * @param {number|string} id
