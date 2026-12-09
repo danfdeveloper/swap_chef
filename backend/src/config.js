@@ -26,6 +26,10 @@ export const config = {
   databasePath: process.env.DATABASE_PATH ?? defaultDatabasePath,
   /** Built Vite app. Served by Express in production when the folder exists. */
   frontendDist: process.env.FRONTEND_DIST ?? defaultFrontendDist,
+  /** Google Gemini API key for recipe import. Import is turned off when it's missing. */
+  geminiApiKey: process.env.GEMINI_API_KEY ?? '',
+  /** Gemini model for recipe import. gemini-2.0-flash was shut down on June 1, 2026. */
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.6-flash',
 };
 
 if (env === 'production' && !process.env.SESSION_SECRET) {

@@ -47,38 +47,84 @@ async function treeNode(store, recipe, viewerId) {
   };
 }
 
+// The whole-family tree stops after this many recipes so one huge family can't make the
+// response enormous; `truncated` tells the client some branches were left out.
+export const MAX_TREE_NODES = 300;
+
 /**
  * Lineage (FR-06): ancestors from the original down to the direct parent, each with the
  * version its child was forked from, plus the current recipe and its direct forks.
  * Stops at a missing parent and guards against cycles so bad data can't loop forever.
  * Private or deleted ancestors keep their place in the chain with title and author hidden.
  * Deleted forks are shown as deleted; private forks the viewer can't see are left out.
+ *
+ * `tree` is the whole family as nested nodes, starting at the original recipe:
+ * { ...node, forkedFromVersion, children: [...] }, where forkedFromVersion is the parent's
+ * version the recipe was copied from (null at the root). The same visibility rules apply,
+ * except that hidden recipes on the path down to the current recipe are kept as
+ * placeholders so the current recipe is always connected to the tree.
  */
 export async function recipeLineage(store, recipe, viewerId) {
   const ancestors = [];
+  const path = [recipe];
   const seen = new Set([recipe.id]);
   let link = recipe.parent;
   while (link && !seen.has(link.recipeId)) {
     const parent = await store.getRecipe(link.recipeId);
     if (!parent) break;
     seen.add(parent.id);
+    path.unshift(parent);
     ancestors.unshift({ ...(await treeNode(store, parent, viewerId)), version: link.version });
     link = parent.parent;
   }
 
   const forks = await visibleForks(store, recipe.id, viewerId);
+  const { tree, truncated } = await familyTree(store, path, viewerId);
   return {
     ancestors,
     current: await treeNode(store, recipe, viewerId),
     forks: await Promise.all(forks.map((fork) => treeNode(store, fork, viewerId))),
+    tree,
+    truncated,
   };
+}
+
+/** Builds `tree` for recipeLineage. `path` runs from the original down to the current recipe. */
+async function familyTree(store, path, viewerId) {
+  const root = path[0];
+  const onPath = new Set(path.map((r) => r.id));
+  const seen = new Set();
+  let truncated = false;
+
+  async function build(recipe) {
+    seen.add(recipe.id);
+    const node = {
+      ...(await treeNode(store, recipe, viewerId)),
+      forkedFromVersion: recipe === root ? null : recipe.parent.version,
+      children: [],
+    };
+    for (const fork of await store.listForks(recipe.id)) {
+      if (seen.has(fork.id) || !(canView(fork, viewerId) || onPath.has(fork.id))) continue;
+      // Past the limit, keep only the branch leading to the current recipe.
+      if (seen.size >= MAX_TREE_NODES && !onPath.has(fork.id)) {
+        truncated = true;
+        continue;
+      }
+      node.children.push(await build(fork));
+    }
+    return node;
+  }
+
+  return { tree: await build(root), truncated };
 }
 
 /**
  * Browse-list item: { id, title, author, prepMinutes, cookMinutes, imageUrl, visibility,
- * forkCount, createdAt }. Times and photo are included so browse needs no extra requests.
+ * forkCount, likeCount, likedByMe, createdAt }. Times and photo are included so browse
+ * needs no extra requests.
  */
 export async function recipeListItem(store, recipe, viewerId) {
+  const likes = await store.getLikes(recipe.id, viewerId);
   return {
     id: recipe.id,
     title: recipe.title,
@@ -88,6 +134,8 @@ export async function recipeListItem(store, recipe, viewerId) {
     imageUrl: await imageUrl(store, recipe.id),
     visibility: recipe.visibility,
     forkCount: await countForks(store, recipe.id, viewerId),
+    likeCount: likes.count,
+    likedByMe: likes.likedByMe,
     createdAt: recipe.createdAt,
   };
 }
@@ -114,6 +162,7 @@ export async function recipeDetail(store, recipe, { viewerId, version: versionNu
     };
   }
 
+  const likes = await store.getLikes(recipe.id, viewerId);
   return {
     id: recipe.id,
     title: recipe.title,
@@ -125,6 +174,8 @@ export async function recipeDetail(store, recipe, { viewerId, version: versionNu
     visibility: recipe.visibility,
     parent,
     forkCount: await countForks(store, recipe.id, viewerId),
+    likeCount: likes.count,
+    likedByMe: likes.likedByMe,
     version: version.version,
     versions: await store.listVersions(recipe.id),
     ingredients: version.ingredients,

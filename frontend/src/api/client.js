@@ -94,14 +94,17 @@ export function publishRecipe(payload) {
 }
 
 /**
- * Prefill the create form from a public recipe URL.
- * Expects POST /api/recipes/import → { draft, source }.
- * @param {string} url
+ * Prefill the create form from a public recipe URL, or from the recipe's text pasted in
+ * (for sites that block the server from reading them).
+ * POST /api/recipes/import → { draft, source }.
+ * @param {string} urlOrText
  */
-export function importRecipeFromUrl(url) {
+export function importRecipeFromUrl(urlOrText) {
+  const value = urlOrText.trim()
+  const body = /^https?:\/\/\S+$/i.test(value) ? { url: value } : { text: value }
   return apiRequest('/recipes/import', {
     method: 'POST',
-    body: JSON.stringify({ url }),
+    body: JSON.stringify(body),
   })
 }
 
@@ -184,4 +187,14 @@ export function getRecipeDiff(id) {
 /** @param {number|string} id */
 export function getRecipeLineage(id) {
   return apiRequest(`/recipes/${id}/lineage`)
+}
+
+/** Like a recipe. Returns { likeCount, likedByMe }. @param {number|string} id */
+export function likeRecipe(id) {
+  return apiRequest(`/recipes/${id}/like`, { method: 'PUT' })
+}
+
+/** Remove your like. Returns { likeCount, likedByMe }. @param {number|string} id */
+export function unlikeRecipe(id) {
+  return apiRequest(`/recipes/${id}/like`, { method: 'DELETE' })
 }

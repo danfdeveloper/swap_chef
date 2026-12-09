@@ -19,6 +19,21 @@ async function family(app) {
 
 const node = (id, title, authorId, username) => ({ id, title, author: { id: authorId, username } });
 
+// The whole family, the same whichever member you open. forkedFromVersion is the parent
+// version each fork was copied from.
+const familyTree = {
+  ...node(1, 'Classic Cookies', 1, 'alice'),
+  forkedFromVersion: null,
+  children: [
+    {
+      ...node(2, 'Bob Cookies', 2, 'bob'),
+      forkedFromVersion: 1,
+      children: [{ ...node(3, 'Bob Cookies', 3, 'carol'), forkedFromVersion: 1, children: [] }],
+    },
+    { ...node(4, 'Classic Cookies', 4, 'dave'), forkedFromVersion: 2, children: [] },
+  ],
+};
+
 bothStores('lineage: original recipe has no ancestors and lists direct forks only', async (app) => {
   await family(app);
   const res = await request(app).get('/api/recipes/1/lineage');
@@ -27,6 +42,8 @@ bothStores('lineage: original recipe has no ancestors and lists direct forks onl
     ancestors: [],
     current: node(1, 'Classic Cookies', 1, 'alice'),
     forks: [node(2, 'Bob Cookies', 2, 'bob'), node(4, 'Classic Cookies', 4, 'dave')],
+    tree: familyTree,
+    truncated: false,
   });
 });
 
@@ -41,6 +58,8 @@ bothStores('lineage: multi-generation ancestry is original-first with forked-fro
     ],
     current: node(3, 'Bob Cookies', 3, 'carol'), // forks copy the parent's title
     forks: [],
+    tree: familyTree,
+    truncated: false,
   });
 
   const middle = (await request(app).get('/api/recipes/2/lineage')).body.lineage;
@@ -114,4 +133,33 @@ bothStores('diff: grandchild compares with its direct parent only', async (app) 
   assert.deepEqual(diff.from, { recipeId: 2, version: 1, title: 'Bob Cookies' });
   assert.deepEqual(diff.fields, []);
   assert.deepEqual(diff.ingredients, { added: [], removed: [], changed: [] });
+});
+
+bothStores('tree: private forks are left out, but a hidden recipe above the current one stays as a placeholder', async (app) => {
+  const { bob, dave } = await family(app);
+  await dave.put('/api/recipes/4').send({ visibility: 'private' });
+  await bob.put('/api/recipes/2').send({ visibility: 'private' });
+
+  // Carol's fork (#3) is public, so the tree keeps its private parent #2 as a placeholder to
+  // stay connected. Dave's private fork (#4) is simply left out.
+  const { tree } = (await request(app).get('/api/recipes/3/lineage')).body.lineage;
+  assert.deepEqual(tree.children.map((child) => [child.id, child.title, child.private]), [[2, null, true]]);
+  assert.deepEqual(tree.children[0].children.map((child) => child.id), [3]);
+
+  // Seen from the original, #2 is not on the path, so its whole branch is hidden.
+  const fromRoot = (await request(app).get('/api/recipes/1/lineage')).body.lineage.tree;
+  assert.deepEqual(fromRoot.children, []);
+
+  // Bob sees his own private fork and Carol's under it.
+  const bobs = (await bob.get('/api/recipes/1/lineage')).body.lineage.tree;
+  assert.deepEqual(bobs.children.map((child) => [child.id, child.title]), [[2, 'Bob Cookies']]);
+  assert.deepEqual(bobs.children[0].children.map((child) => child.id), [3]);
+});
+
+bothStores('tree: a deleted recipe keeps its place so its forks stay connected', async (app) => {
+  const { alice } = await family(app);
+  await alice.delete('/api/recipes/1');
+  const { tree } = (await request(app).get('/api/recipes/4/lineage')).body.lineage;
+  assert.deepEqual([tree.id, tree.title, tree.deleted], [1, null, true]);
+  assert.deepEqual(tree.children.map((child) => child.id), [2, 4]);
 });

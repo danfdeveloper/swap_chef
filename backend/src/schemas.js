@@ -70,6 +70,15 @@ export const imageUrlSchema = z
   })
   .strict();
 
+// Recipe import (POST /api/recipes/import): a link to a recipe page, or the recipe's text.
+export const recipeImportSchema = z
+  .object({
+    url: z.url({ protocol: /^https?$/, message: 'Enter an http:// or https:// link' }).max(2000).optional(),
+    text: z.string().trim().min(20, 'Paste the whole recipe').max(50000).optional(),
+  })
+  .strict()
+  .refine((body) => Boolean(body.url) !== Boolean(body.text), { message: 'Send either a link or the recipe text' });
+
 // Fork body (POST /api/recipes/:id/forks). Optional: omit to fork the latest version.
 export const forkSchema = z
   .object({

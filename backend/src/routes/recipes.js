@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { validateBody } from '../middleware/validate.js';
 import { HttpError } from '../middleware/errors.js';
-import { forkSchema, imageUrlSchema, recipeSchema, recipeUpdateSchema } from '../schemas.js';
+import { forkSchema, imageUrlSchema, recipeImportSchema, recipeSchema, recipeUpdateSchema } from '../schemas.js';
 import { canView, recipeDetail, recipeLineage, recipeListItem } from '../views.js';
 import { diffRecipes } from '../diff.js';
 
@@ -40,8 +40,26 @@ const imageBody = (req, res, next) => {
   });
 };
 
-export function createRecipesRouter(store) {
+// Each import calls a paid AI API, so one account can run only so many in a window.
+export const IMPORTS_PER_WINDOW = 10;
+const IMPORT_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * importRecipe turns { url } or { text } into an editor draft (see recipeImport.js). It is
+ * null when the server has no Gemini API key, and import then answers 503.
+ */
+export function createRecipesRouter(store, { importRecipe = null } = {}) {
   const router = Router();
+  const recentImports = new Map(); // userId -> times of recent imports
+
+  const checkImportLimit = (userId) => {
+    const now = Date.now();
+    const times = (recentImports.get(userId) ?? []).filter((time) => now - time < IMPORT_WINDOW_MS);
+    if (times.length >= IMPORTS_PER_WINDOW) {
+      throw new HttpError(429, 'You have imported a lot of recipes in a short time. Try again in a few minutes.');
+    }
+    recentImports.set(userId, [...times, now]);
+  };
 
   // For /:id routes: reject non-numeric IDs and load the recipe into req.recipe, or 404.
   // A private recipe is 403 for everyone but its author, and a deleted recipe is 410, which
@@ -132,6 +150,16 @@ export function createRecipesRouter(store) {
     res.status(201).json({ recipe: await recipeDetail(store, created, { viewerId: req.session.userId }) });
   });
 
+  // Import: read a recipe from a link or pasted text and return a draft for the editor.
+  // Nothing is saved; the user reviews the draft and publishes it with POST /.
+  router.post('/import', requireAuth, validateBody(recipeImportSchema), async (req, res) => {
+    if (!importRecipe) {
+      throw new HttpError(503, 'Recipe import is not set up on this server (GEMINI_API_KEY is missing).');
+    }
+    checkImportLimit(req.session.userId);
+    res.json(await importRecipe(req.body));
+  });
+
   // Fork: copy a version (the one in the body, or the latest) into a new recipe owned by
   // the current user, recording the exact parent version. The parent is never modified.
   // The fork starts with the parent's visibility, so forking your own private recipe
@@ -185,6 +213,15 @@ export function createRecipesRouter(store) {
     await store.deleteRecipeImage(req.recipe.id);
     res.status(204).end();
   });
+
+  // Like or unlike a recipe. Anyone logged in can like any recipe they can see, once.
+  // Both return { likeCount, likedByMe } so the button can update from the answer.
+  for (const [method, liked] of [['put', true], ['delete', false]]) {
+    router[method]('/:id/like', requireAuth, loadRecipe, async (req, res) => {
+      const likes = await store.setLike(req.recipe.id, req.session.userId, liked);
+      res.json({ likeCount: likes.count, likedByMe: likes.likedByMe });
+    });
+  }
 
   // Set the photo (author only): image bytes with an image Content-Type (max 2 MB), or
   // JSON { url } to link to an image elsewhere. Replaces any existing photo.

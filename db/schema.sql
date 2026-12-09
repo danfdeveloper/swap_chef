@@ -87,6 +87,15 @@ CREATE TABLE IF NOT EXISTS recipe_images (
        OR (data IS NULL AND mime_type IS NULL AND url IS NOT NULL))
 );
 
+-- One row per user who liked a recipe; the primary key stops anyone liking twice.
+CREATE TABLE IF NOT EXISTS recipe_likes (
+    recipe_id INTEGER NOT NULL REFERENCES recipes(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL,
+
+    PRIMARY KEY (recipe_id, user_id)
+);
+
 CREATE INDEX IF NOT EXISTS forks_parent_idx
     ON forks(parent_recipe_id);
 

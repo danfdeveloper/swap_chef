@@ -1,8 +1,8 @@
 /**
- * Recipe likes stored in this browser.
+ * Recipe likes stored in this browser, used for mock recipes only.
  *
- * The API has no like endpoints yet. When it starts returning `likeCount` /
- * `liked` on recipes, prefer those via `resolveLikeCount` / `resolveLiked`.
+ * Recipes from the API include `likeCount` and `likedByMe`, which `resolveLikeCount` /
+ * `resolveLiked` prefer, and LikeRecipeButton saves those likes on the server.
  */
 
 const STORAGE_KEY = 'swapchef.recipeLikes.v1'
@@ -59,11 +59,12 @@ export function resolveLikeCount(recipe) {
 }
 
 /**
- * Prefer the API's liked flag when present.
- * @param {{ id?: number|string, liked?: boolean } | null | undefined} recipe
+ * Prefer the API's liked flag (`likedByMe`) when present.
+ * @param {{ id?: number|string, likedByMe?: boolean, liked?: boolean } | null | undefined} recipe
  * @param {number|string|null|undefined} userId
  */
 export function resolveLiked(recipe, userId) {
+  if (typeof recipe?.likedByMe === 'boolean') return recipe.likedByMe
   if (typeof recipe?.liked === 'boolean') return recipe.liked
   return isLiked(userId, recipe?.id)
 }

@@ -321,11 +321,11 @@ function RecipeEditorPage() {
         setImagePreview(draft.imageUrl)
         setImageUrlInput(draft.imageUrl)
       }
-      let host = 'that page'
+      let host = 'the pasted recipe'
       try {
         host = new URL(data.source?.url || url).hostname.replace(/^www\./, '')
       } catch {
-        // keep fallback label
+        // pasted text has no link: keep fallback label
       }
       const method =
         data.source?.method === 'ai' ? 'AI extraction' : 'structured recipe data'
@@ -594,18 +594,20 @@ function RecipeEditorPage() {
           <fieldset className="form__fieldset import-strip">
             <legend>Import from a link</legend>
             <p className="muted">
-              Paste a recipe URL to fill this form automatically. Review everything before
-              finalizing — nothing is published until you choose private or public below.
+              Paste a recipe URL (or the recipe's text, if the site won't load) to fill this form
+              automatically. Review everything before finalizing — nothing is published until you
+              choose private or public below.
             </p>
             <div className="import-strip__row">
               <label className="form__field import-strip__field">
                 <span className="visually-hidden">Recipe URL</span>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
                   name="importUrl"
                   value={importUrl}
                   onChange={(event) => setImportUrl(event.target.value)}
-                  placeholder="https://…"
+                  placeholder="https://… or paste the recipe text"
                   disabled={importing || submitting}
                   autoComplete="off"
                 />

@@ -6,12 +6,14 @@ import { config } from './config.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createRecipesRouter } from './routes/recipes.js';
 import { createMemoryStore } from './store/memoryStore.js';
+import { createRecipeImporter } from './recipeImport.js';
 import { notFound, errorHandler } from './middleware/errors.js';
 
 // `store` is the data-access layer. `sessionStore` is optional; when omitted,
 // express-session uses its default MemoryStore (tests). Production/demo pass
-// a SQLite session store so logins survive restarts.
-export function createApp({ store = createMemoryStore(), sessionStore } = {}) {
+// a SQLite session store so logins survive restarts. `importRecipe` reads recipes from
+// links with Gemini; it is null (import turned off) when GEMINI_API_KEY isn't set.
+export function createApp({ store = createMemoryStore(), sessionStore, importRecipe = createRecipeImporter() } = {}) {
   const app = express();
 
   // Render (and most hosts) terminate TLS upstream; needed for secure cookies.
@@ -49,7 +51,7 @@ export function createApp({ store = createMemoryStore(), sessionStore } = {}) {
 
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
   app.use('/api/auth', createAuthRouter(store));
-  app.use('/api/recipes', createRecipesRouter(store));
+  app.use('/api/recipes', createRecipesRouter(store, { importRecipe }));
 
   // Production: serve the Vite build from the same origin as /api (Render one-service deploy).
   const dist = config.frontendDist;

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ApiError, likeRecipe, unlikeRecipe } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import {
   resolveLikeCount,
@@ -8,9 +9,10 @@ import {
 } from '../data/recipeLikes'
 
 /**
- * Like / unlike a recipe. Stored in this browser until the API supports likes.
+ * Like / unlike a recipe. Recipes from the API are liked on the server
+ * (PUT/DELETE /api/recipes/:id/like); mock recipes keep the like in this browser.
  * @param {{
- *   recipe: { id: number|string, likeCount?: number, liked?: boolean },
+ *   recipe: { id: number|string, likeCount?: number, likedByMe?: boolean },
  *   className?: string,
  *   onChange?: (state: { liked: boolean, count: number }) => void,
  * }} props
@@ -20,6 +22,8 @@ function LikeRecipeButton({ recipe, className = 'button button--secondary', onCh
   const [liked, setLiked] = useState(() => resolveLiked(recipe, user?.id))
   const [count, setCount] = useState(() => resolveLikeCount(recipe))
   const [showLoginPrompt, setShowLoginPrompt] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     setLiked(resolveLiked(recipe, user?.id))
@@ -27,17 +31,36 @@ function LikeRecipeButton({ recipe, className = 'button button--secondary', onCh
     setShowLoginPrompt(false)
   }, [recipe, user?.id])
 
-  function handleToggle() {
-    if (authLoading) return
+  async function handleToggle() {
+    if (authLoading || saving) return
     if (!isAuthenticated) {
       setShowLoginPrompt(true)
       return
     }
-    const next = toggleStoredLike(user.id, recipe.id)
-    setLiked(next.liked)
-    setCount(next.count)
     setShowLoginPrompt(false)
-    onChange?.(next)
+    setError('')
+
+    // Only API recipes have a likeCount; mock recipes are liked in this browser.
+    if (typeof recipe.likeCount !== 'number') {
+      const next = toggleStoredLike(user.id, recipe.id)
+      setLiked(next.liked)
+      setCount(next.count)
+      onChange?.(next)
+      return
+    }
+
+    setSaving(true)
+    try {
+      const data = liked ? await unlikeRecipe(recipe.id) : await likeRecipe(recipe.id)
+      const next = { liked: data.likedByMe, count: data.likeCount }
+      setLiked(next.liked)
+      setCount(next.count)
+      onChange?.(next)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not save your like. Is the backend running?')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -47,7 +70,7 @@ function LikeRecipeButton({ recipe, className = 'button button--secondary', onCh
         className={`${className}${liked ? ' is-pressed' : ''}`}
         onClick={handleToggle}
         aria-pressed={liked}
-        disabled={authLoading}
+        disabled={authLoading || saving}
       >
         {liked ? '♥ Liked' : '♡ Like'}
         {count > 0 ? ` · ${count}` : ''}
@@ -58,6 +81,11 @@ function LikeRecipeButton({ recipe, className = 'button button--secondary', onCh
             Log in
           </Link>{' '}
           to like this recipe.
+        </span>
+      ) : null}
+      {error ? (
+        <span className="like-control__status field-error" role="alert">
+          {error}
         </span>
       ) : null}
     </span>
