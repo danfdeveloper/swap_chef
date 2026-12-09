@@ -1171,78 +1171,194 @@
   border-radius: var(--radius);
 }
 
-.tree-chain {
-  list-style: none;
+/* Family tree, drawn as a tree that grows upward: the original recipe sits on a trunk with
+   roots at the bottom, and its forks branch out above it in a soft canopy of leaf clusters.
+   It is plain nested lists. Each <li> puts its forks above its card (column-reverse) and
+   draws the bar to its siblings along its bottom edge; each nested <ul> draws the stem
+   down to its parent. Branches get thinner the further they are from the trunk. */
+.family-tree__summary {
   margin: 0 0 0.75rem;
-  padding: 0;
-}
-
-.tree-chain__item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.35rem;
-}
-
-.tree-chain__connector {
   color: var(--muted);
-  padding-left: 0.85rem;
-  line-height: 1;
+  font-size: 0.95rem;
 }
 
-.tree-node {
+.family-tree {
+  --tree-gap: 1.75rem;
+  --branch-width: 2px;
+  --branch-color: var(--green-7);
+  overflow-x: auto;
+  padding: 2.5rem 0.5rem 0.25rem;
+}
+
+.family-tree ul {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  margin: 0;
+  padding: 0 0 var(--stem-height, var(--tree-gap));
+  list-style: none;
+}
+
+/* Thickest at the trunk, thinner toward the tips. The trunk is also taller, so it shows
+   between the original recipe and the canopy. */
+.family-tree > ul > li > ul {
+  --branch-width: 5px;
+  --branch-color: var(--green-4);
+  --stem-height: 3rem;
+}
+
+.family-tree > ul > li > ul > li > ul {
+  --branch-width: 3px;
+  --branch-color: var(--green-6);
+  --stem-height: var(--tree-gap);
+}
+
+.family-tree > ul {
+  isolation: isolate;
+  width: max-content;
+  min-width: 100%;
+  padding-bottom: 0;
+}
+
+.family-tree li {
+  position: relative;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  padding: 0 0.45rem var(--tree-gap);
+}
+
+.family-tree > ul > li {
+  padding: 0 2.25rem;
+}
+
+.family-tree li::before,
+.family-tree li::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  right: 50%;
+  width: 50%;
+  height: var(--tree-gap);
+  border-bottom: var(--branch-width) solid var(--branch-color);
+}
+
+.family-tree li::after {
+  right: auto;
+  left: 50%;
+  width: calc(50% + var(--branch-width) / 2);
+  margin-left: calc(var(--branch-width) / -2);
+  border-left: var(--branch-width) solid var(--branch-color);
+}
+
+.family-tree li:only-child::before,
+.family-tree li:only-child::after {
+  display: none;
+}
+
+.family-tree ul ul > li:only-child {
+  padding-bottom: 0;
+}
+
+.family-tree li:first-child::before,
+.family-tree li:last-child::after {
+  border: 0 none;
+}
+
+.family-tree li:last-child::before {
+  border-right: var(--branch-width) solid var(--branch-color);
+  border-radius: 0 0 0.75rem 0;
+}
+
+.family-tree li:first-child::after {
+  border-radius: 0 0 0 0.75rem;
+}
+
+/* Stem from a recipe up to the bar its forks hang from. */
+.family-tree ul ul::before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  height: var(--stem-height, var(--tree-gap));
+  margin-left: calc(var(--branch-width) / -2);
+  border-left: var(--branch-width) solid var(--branch-color);
+  border-radius: var(--branch-width);
+}
+
+/* Canopy: a soft leaf cluster behind every fork. Neighbouring clusters overlap into one
+   cloud-shaped canopy that follows the branches, whatever shape the family is. They sit
+   behind the branches too (z-index -1 inside the isolated list above). */
+.family-tree > ul > li > ul .family-tree__node {
+  position: relative;
+}
+
+.family-tree > ul > li > ul .family-tree__node::before {
+  content: '';
+  position: absolute;
+  inset: -2.25rem -2rem -1.6rem;
+  z-index: -1;
+  border-radius: 50%;
+  background: #e1f1e7;
+}
+
+.family-tree__roots {
+  display: block;
+  width: 9rem;
+  height: 2.75rem;
+  color: var(--green-4);
+}
+
+.family-tree__node {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
-  text-decoration: none;
-  color: inherit;
+  gap: 0.1rem;
+  width: 11.5rem;
+  padding: 0.6rem 0.75rem;
   border: 1px solid var(--border);
-  padding: 0.7rem 0.85rem;
-  min-width: min(100%, 28rem);
-  background: #fff;
   border-radius: var(--radius-sm);
+  background: #fff;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
 }
 
-.tree-node:hover {
+a.family-tree__node:hover {
   border-color: var(--accent);
 }
 
-.tree-node--current {
+.family-tree__node--path {
   border-color: var(--accent);
+}
+
+.family-tree__node--current {
+  border: 2px solid var(--accent-strong);
   background: var(--accent-soft);
-  margin-top: 0.35rem;
+  box-shadow: var(--shadow);
 }
 
-.tree-node__eyebrow {
-  font-size: 0.8rem;
+.family-tree__node--hidden {
+  border-style: dashed;
+  background: var(--surface-muted);
+}
+
+.family-tree__eyebrow {
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
 }
 
-.tree-node__title,
-.tree-node__title-link {
+.family-tree__title {
   font-weight: 600;
   color: var(--ink);
-  text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
-.tree-node__title-link:hover {
-  color: var(--accent-strong);
-}
-
-.tree-node__meta {
+.family-tree__meta {
   color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.tree-forks {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
+  font-size: 0.82rem;
 }
 
 .serving-scaler {

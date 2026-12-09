@@ -1,6 +1,6 @@
 # Swap Chef API Contract
 
-**Status:** Milestones 2–4 implemented (auth, publish, browse, detail, fork, edit, diff, lineage). Owner: Dan (backend). Endpoint paths follow the
+**Status:** Milestones 2–4 implemented (auth, publish, browse, detail, fork, edit, diff, lineage), plus likes and recipe import. Owner: Dan (backend). Endpoint paths follow the
 suggested table in `requirements.md` §4. Anything marked *proposal* still needs sign-off.
 
 Base URL (local): `http://localhost:3000/api`
@@ -86,6 +86,8 @@ are rejected.
   "visibility": "public",
   "parent": { "recipeId": 3, "version": 2, "title": "Classic Chocolate Chip Cookies" },
   "forkCount": 1,
+  "likeCount": 4,
+  "likedByMe": false,
   "version": 1,
   "versions": [{ "version": 1, "createdAt": "2026-11-08T15:00:00.000Z" }],
   "ingredients": [{ "quantity": 1, "unit": "cup", "name": "butter, browned" }],
@@ -98,6 +100,7 @@ are rejected.
 - `parent` is `null` for an original recipe. If the parent is private and you aren't its author, `parent` is
   `{ "recipeId", "version", "title": null, "private": true }`.
 - `forkCount` counts the forks you can see (see Visibility).
+- `likeCount` is how many users liked the recipe; `likedByMe` is whether you did (always `false` for guests).
 - `imageUrl` is `null`, a link to an image elsewhere, or the `/api/recipes/:id/image?v=…` path of an uploaded
   photo (`v` changes when the photo is replaced, so browsers don't show a cached old one).
 - `version` is the version whose ingredients and steps are being returned. `versions` lists every saved version.
@@ -166,6 +169,8 @@ changing any routes. The backend tests define the expected behavior.
 | `getVersion(recipeId, version?)` | That version, or the latest if `version` is omitted; `null` if missing |
 | `listVersions(recipeId)` | `[{ version, createdAt }]`, oldest first |
 | `listForks(recipeId)` / `countForks(recipeId)` | Direct forks only (all of them; the routes filter private ones) |
+| `setLike(recipeId, userId, liked)` | `{ count, likedByMe }` after liking (`true`) or unliking (`false`). Liking twice counts once |
+| `getLikes(recipeId, userId?)` | `{ count, likedByMe }`; `likedByMe` is `false` without a `userId` |
 
 All methods are async. Ingredient and step order must be preserved exactly.
 
@@ -178,12 +183,15 @@ All methods are async. Ingredient and step order must be preserved exactly.
 | POST | `/auth/login` | – | `{ username, password }` | `200 { user }`. `401` on bad credentials (same message whether the username or the password is wrong). Username is case-insensitive |
 | POST | `/auth/logout` | – | – | `204` |
 | GET | `/auth/me` | – | – | `200 { user }`, or `401` if not logged in |
-| GET | `/recipes` | – | – | `200 { recipes: [{ id, title, author, prepMinutes, cookMinutes, imageUrl, visibility, forkCount, createdAt }] }`, newest first. Deleted recipes and other users' private recipes are left out |
+| GET | `/recipes` | – | – | `200 { recipes: [{ id, title, author, prepMinutes, cookMinutes, imageUrl, visibility, forkCount, likeCount, likedByMe, createdAt }] }`, newest first. Deleted recipes and other users' private recipes are left out |
 | GET | `/recipes/:id` | – | – | `200 { recipe }` at the latest version. `?version=N` returns an older version (`400` if not a positive whole number, `404` if that version doesn't exist). `404` if the recipe doesn't exist, `403` if it's private and you aren't the author |
 | POST | `/recipes` | ✔ | Recipe (publish) | `201 { recipe }` at version 1 |
+| POST | `/recipes/import` | ✔ | `{ url }` (http/https link to a recipe page) **or** `{ text }` (the recipe pasted in, 20–50,000 characters) | `200 { draft, source }`, see Recipe import. Nothing is saved. `400` bad input or a link that isn't a public web page, `422` page couldn't be read or has no recipe, `429` too many imports (10 per 10 minutes per account), `502`/`503` the AI service failed or `GEMINI_API_KEY` isn't set |
 | POST | `/recipes/:id/forks` | ✔ | optional `{ version }` | `201 { recipe }`, the new fork with `parent` set to the exact version copied. Without a body it copies the latest version. `400` if `version` isn't a positive whole number, `404` if that version doesn't exist. The frontend sends the version on screen, then opens the fork in the editor |
 | PUT | `/recipes/:id` | ✔ author | Recipe (edit) | `200 { recipe }`. New version only if ingredients or steps changed |
 | DELETE | `/recipes/:id` | ✔ author | – | `204`. `403` if it isn't yours. See Deleted recipes |
+| PUT | `/recipes/:id/like` | ✔ | – | `200 { likeCount, likedByMe: true }`. Liking again changes nothing. Same access rules as the recipe (`403` private, `410` deleted) |
+| DELETE | `/recipes/:id/like` | ✔ | – | `200 { likeCount, likedByMe: false }` |
 | GET | `/recipes/:id/image` | – | – | The uploaded photo's bytes. Same access rules as the recipe (`403` private, `410` deleted). `404` if it has no uploaded photo (a linked photo is loaded from its link) |
 | PUT | `/recipes/:id/image` | ✔ author | Image bytes with `Content-Type: image/jpeg`, `image/png`, `image/webp`, or `image/gif` (max 2 MB), **or** JSON `{ url }` (http/https link) | `200 { recipe }` with the new `imageUrl`. Replaces any existing photo. `400` if the bytes aren't that image type or the link is invalid, `413` if over 2 MB, `415` for other content types (SVG isn't allowed) |
 | DELETE | `/recipes/:id/image` | ✔ author | – | `204` |
@@ -261,7 +269,28 @@ Compares the recipe's latest version with the parent version it was forked from.
       { "id": 3, "title": "Classic Chocolate Chip Cookies", "author": { "id": 2, "username": "sam" }, "version": 2 }
     ],
     "current": { "id": 7, "title": "Brown Butter Cookies", "author": { "id": 1, "username": "chef_dan" } },
-    "forks": [{ "id": 9, "title": "Vegan Brown Butter Cookies", "author": { "id": 4, "username": "lee" } }]
+    "forks": [{ "id": 9, "title": "Vegan Brown Butter Cookies", "author": { "id": 4, "username": "lee" } }],
+    "tree": {
+      "id": 1, "title": "Grandma's Chocolate Chip Cookies", "author": { "id": 5, "username": "nana" },
+      "forkedFromVersion": null,
+      "children": [
+        {
+          "id": 3, "title": "Classic Chocolate Chip Cookies", "author": { "id": 2, "username": "sam" },
+          "forkedFromVersion": 1,
+          "children": [
+            {
+              "id": 7, "title": "Brown Butter Cookies", "author": { "id": 1, "username": "chef_dan" },
+              "forkedFromVersion": 2,
+              "children": [
+                { "id": 9, "title": "Vegan Brown Butter Cookies", "author": { "id": 4, "username": "lee" }, "forkedFromVersion": 1, "children": [] }
+              ]
+            }
+          ]
+        },
+        { "id": 4, "title": "Gluten-Free Cookies", "author": { "id": 6, "username": "kai" }, "forkedFromVersion": 1, "children": [] }
+      ]
+    },
+    "truncated": false
   }
 }
 ```
@@ -273,6 +302,41 @@ Compares the recipe's latest version with the parent version it was forked from.
 - A deleted recipe is `{ "id", "title": null, "author": null, "deleted": true }` (see Deleted recipes).
 - `current` has no `version` (it isn't a fork link).
 - Every node has an `id`, which the frontend uses to link to `/recipes/:id`.
+- `tree` is the whole family, starting at the original, with each recipe's forks in `children` (oldest
+  first). `forkedFromVersion` is the parent version that recipe was copied from (`null` at the top). It
+  is the same tree whichever family member you open, and follows the same rules: private forks you
+  can't see are left out with their branch, deleted ones stay as placeholders, and hidden recipes on the
+  way down to the current one stay as placeholders so the current recipe is always connected.
+- `truncated` is `true` when the family has more than 300 recipes and some branches were left out (the
+  branch leading to the current recipe is always kept).
+
+### Recipe import
+
+`POST /recipes/import` reads a recipe for the editor. The server downloads the page (only public
+http/https addresses on the default ports, every redirect checked, 10-second and 3 MB limits), keeps its
+title, schema.org Recipe data, and visible text, and asks Google Gemini (`GEMINI_MODEL`, default
+`gemini-3.6-flash`) to transcribe it into this shape. Pasted `{ text }` skips the download.
+
+```json
+{
+  "draft": {
+    "title": "Best Chocolate Chip Cookies",
+    "description": "Crisp edges, chewy middles.",
+    "prepMinutes": 20,
+    "cookMinutes": 10,
+    "ingredients": [{ "quantity": 2, "unit": null, "name": "eggs" }, { "quantity": 2, "unit": "tsp", "name": "vanilla extract" }],
+    "steps": ["Preheat the oven to 350 degrees F.", "…"]
+  },
+  "source": { "url": "https://www.example.com/best-chocolate-chip-cookies", "method": "ai" }
+}
+```
+
+- The draft already fits the publish rules (units from the allowed list, positive quantities, lengths
+  trimmed), but `title` can be `""` if the page had none. Units the site doesn't support are moved into
+  the name (`3 sprigs thyme`); an ingredient with no amount becomes quantity 1 (`salt, to taste`).
+- `source.url` is the page that was read (after redirects), or `null` for pasted text. `source.method`
+  is always `"ai"`.
+- Nothing is saved. The editor fills the form, and the user checks it and publishes it as usual.
 
 ## Open questions for the team
 

@@ -1,0 +1,110 @@
+# Checks every pull request and every push to main:
+#   1. Backend: the API test suite (auth, publish, browse, fork, versions, compare, family tree,
+#      privacy, deletion, photos, likes, recipe import) on each supported Node LTS, against
+#      both the in-memory and SQLite stores.
+#   2. Frontend: lint and a production build.
+#   3. Smoke test: builds the whole app exactly the way Render does, starts it in production
+#      mode on a real SQLite file, and checks each core feature end to end over HTTP
+#      (scripts/smoke-test.mjs).
+# Nothing here needs secrets: recipe import is tested with a stand-in for Gemini.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch or pull request cancels the run in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24, 26]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  frontend:
+    name: Frontend lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  smoke:
+    name: Production build and smoke test
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PORT: 3000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      # The same command Render runs, so a lockfile or dependency problem fails here first.
+      - name: Build like Render
+        run: npm run build
+
+      - name: Start the app in production mode
+        env:
+          NODE_ENV: production
+          SESSION_SECRET: ci-smoke-test-secret
+          DATABASE_PATH: ${{ runner.temp }}/smoke.sqlite
+          CORS_ORIGIN: http://localhost:3000
+        run: |
+          nohup npm start > "$RUNNER_TEMP/server.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -sf "http://localhost:$PORT/api/health" > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "The server did not start within 30 seconds:"
+          cat "$RUNNER_TEMP/server.log"
+          exit 1
+
+      - name: Smoke test every core feature
+        run: npm run smoke
+        env:
+          BASE_URL: http://localhost:${{ env.PORT }}
+
+      - name: Server log
+        if: always()
+        run: cat "$RUNNER_TEMP/server.log"

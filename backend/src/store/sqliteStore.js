@@ -275,6 +275,29 @@ export function createSQLiteStore(db = initializeDatabase()) {
             db.prepare('DELETE FROM recipe_images WHERE recipe_id = ?').run(recipeId);
         },
 
+        // ---- Likes ----
+
+        /** Like (liked = true) or unlike a recipe. Liking twice is the same as liking once. */
+        async setLike(recipeId, userId, liked) {
+            if (liked) {
+                db.prepare(`
+                    INSERT OR IGNORE INTO recipe_likes (recipe_id, user_id, created_at) VALUES (?, ?, ?)
+                `).run(recipeId, userId, now());
+            } else {
+                db.prepare('DELETE FROM recipe_likes WHERE recipe_id = ? AND user_id = ?').run(recipeId, userId);
+            }
+            return this.getLikes(recipeId, userId);
+        },
+
+        /** { count, likedByMe } for a recipe; likedByMe is false when userId is missing. */
+        async getLikes(recipeId, userId) {
+            const row = db.prepare(`
+                SELECT COUNT(*) AS count, COALESCE(MAX(user_id = ?), 0) AS mine
+                FROM recipe_likes WHERE recipe_id = ?
+            `).get(userId ?? null, recipeId);
+            return { count: row.count, likedByMe: row.mine === 1 };
+        },
+
         // ---- Versions ----
 
         async addVersion(recipeId, { ingredients, steps }) {

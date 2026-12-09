@@ -15,6 +15,7 @@
  *             parent: { recipeId, version } | null, createdAt, updatedAt,
  *             deletedAt: string | null }
  *   Version { version, ingredients: [{ quantity, unit, name }], steps: [string], createdAt }
+ *   Likes   { count, likedByMe }
  *
  * Title, description, and times live on the recipe; ingredients and steps live on a
  * version (FR-04). Versions are never modified once saved.
@@ -30,6 +31,7 @@ export function createMemoryStore() {
   const recipes = [];
   const versions = new Map(); // recipeId -> Version[] (index 0 is version 1)
   const images = new Map(); // recipeId -> { mimeType, data, url, updatedAt }
+  const likes = new Map(); // recipeId -> Set of userIds who liked it
   let nextUserId = 1;
   let nextRecipeId = 1;
 
@@ -148,6 +150,22 @@ export function createMemoryStore() {
 
     async deleteRecipeImage(recipeId) {
       images.delete(recipeId);
+    },
+
+    // ---- Likes ----
+
+    /** Like (liked = true) or unlike a recipe. Liking twice is the same as liking once. */
+    async setLike(recipeId, userId, liked) {
+      if (!likes.has(recipeId)) likes.set(recipeId, new Set());
+      if (liked) likes.get(recipeId).add(userId);
+      else likes.get(recipeId).delete(userId);
+      return this.getLikes(recipeId, userId);
+    },
+
+    /** { count, likedByMe } for a recipe; likedByMe is false when userId is missing. */
+    async getLikes(recipeId, userId) {
+      const users = likes.get(recipeId) ?? new Set();
+      return { count: users.size, likedByMe: userId != null && users.has(userId) };
     },
 
     // ---- Versions ----

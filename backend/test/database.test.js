@@ -16,11 +16,11 @@ test('database schema creates all required tables', () => {
         "SELECT name FROM sqlite_master WHERE type = 'table'"
     ).all().map(row => row.name);
 
-    assert.equal(tables.length, 8);
+    assert.equal(tables.length, 9);
 
     for (const name of [
         'users', 'recipes', 'recipe_versions',
-        'ingredients', 'steps', 'forks', 'sessions', 'recipe_images'
+        'ingredients', 'steps', 'forks', 'sessions', 'recipe_images', 'recipe_likes'
     ]) {
         assert.ok(tables.includes(name));
     }

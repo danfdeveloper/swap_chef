@@ -36,8 +36,10 @@ Data shapes: `frontend/src/data/shapes.js`, `frontend/DATA_SHAPES.md` (aligned w
 | `/recipes/:id/edit` | Edit own recipe or fork (shared editor; auth required) |
 | `/login`, `/register` | Working auth forms |
 | `/recipes/:id/compare` | Read-only comparison vs parent (API + mock fallback) |
-| `/recipes/:id/lineage` | Family-tree / lineage with clickable nodes (API + mock fallback) |
-| Browse search/sort | Filter by title or author; sort newest, oldest, shortest total time, or most forks |
+| `/recipes/:id/lineage` | Family tree drawn as a branching tree of the whole family, with the path to the current recipe highlighted; every node links to its recipe (API + mock fallback) |
+| Browse search/sort | Filter by title or author; sort newest, oldest, shortest total time, most forks, or most liked |
+| Likes | Logged-in users like or unlike a recipe from its detail page; browse cards show the like count |
+| Recipe import | In **Create a recipe**, paste a link to a recipe page (or the recipe text) and Gemini fills in the title, times, ingredients, and steps for you to check before publishing. Needs `GEMINI_API_KEY` on the server |
 | Detail actions | Share link; delete own recipe (forks stay, and show it as deleted in their family tree with no diff) |
 | Editor image | Optional recipe photo: upload (JPG/PNG/WebP/GIF, up to 2 MB) or an image link, saved on the server so everyone who can see the recipe sees it |
 
@@ -82,6 +84,8 @@ Check it's running: open http://localhost:3000/api/health, which should return `
 | `DATABASE_PATH` | `db/swapchef.sqlite` | SQLite file path (use a persistent disk path on Render) |
 | `FRONTEND_DIST` | `frontend/dist` | Built Vite app Express serves in production |
 | `BCRYPT_ROUNDS` | `10` | Password hashing cost |
+| `GEMINI_API_KEY` | – | Google Gemini API key for recipe import ([get one](https://aistudio.google.com/apikey)). Import is turned off without it |
+| `GEMINI_MODEL` | `gemini-3.6-flash` | Gemini model used for import (`gemini-2.0-flash` was shut down on June 1, 2026) |
 
 ## Deploy on Render (UI + API together)
 
@@ -99,6 +103,7 @@ The production setup is **one Node service**: build the React app, then Express 
    - `SESSION_SECRET` — required (Generate or paste a long random string)
    - `CORS_ORIGIN` — your Render URL, e.g. `https://swap-chef-1.onrender.com`
    - `DATABASE_PATH` — `/var/data/swapchef.sqlite` if you mount a disk at `/var/data`
+   - `GEMINI_API_KEY` — optional; turns on recipe import
 5. Attach a **persistent disk** at `/var/data` so SQLite survives redeploys.
 6. After deploy, open the service URL (React UI) and `/api/health` (API).
 
@@ -136,6 +141,24 @@ backend/
   test/                  node:test + supertest
 ```
 - **Database setup:** [`db/README.md`](db/README.md)
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`:
+
+| Job | What it checks |
+| --- | --- |
+| Backend tests | `npm test` in `backend/` on Node 22, 24, and 26: auth, publishing and validation, browse, versions, forking, compare, family tree, privacy, deletion, photos, likes, and recipe import (with a stand-in for Gemini, so no API key is needed) |
+| Frontend | `npm run lint` and `npm run build` in `frontend/` |
+| Smoke test | Builds the app with the same `npm run build` Render uses, starts it in production mode on a fresh SQLite file, and runs [`scripts/smoke-test.mjs`](scripts/smoke-test.mjs), which checks every core feature end to end over HTTP |
+
+Run the smoke test locally against a production build:
+
+```bash
+npm run build
+NODE_ENV=production SESSION_SECRET=local-smoke DATABASE_PATH=/tmp/smoke.sqlite npm start   # terminal 1
+npm run smoke                                                                              # terminal 2
+```
 
 ## Project docs
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError, getRecipeLineage, isApiUnavailable } from '../api/client'
 import LoadingBlock from '../components/LoadingBlock'
@@ -6,18 +6,119 @@ import StatusBanner from '../components/StatusBanner'
 import { getRecipeLineage as getMockLineage } from '../data/mockRecipes'
 
 /**
- * The API hides the title and author of recipes that were deleted or that are private
- * to someone else. They keep their place in the tree but aren't links.
+ * The API sends the whole family as `lineage.tree` (nested `children`). Mock data only has
+ * the ancestor chain and direct forks, so build the same shape from those.
  */
-function HiddenNode({ node, meta }) {
-  return (
-    <span className="tree-node">
-      <span className="tree-node__title">
-        {node.deleted ? '🗑️ Deleted recipe' : '🔒 Private recipe'}
+function treeFromChain(lineage) {
+  let node = {
+    ...lineage.current,
+    children: (lineage.forks ?? []).map((fork) => ({ ...fork, children: [] })),
+  }
+  const ancestors = lineage.ancestors ?? []
+  for (let index = ancestors.length - 1; index >= 0; index -= 1) {
+    // An ancestor's `version` is the version its child was forked from.
+    const { version, ...ancestor } = ancestors[index]
+    node = { ...node, forkedFromVersion: version }
+    node = { ...ancestor, children: [node] }
+  }
+  return { ...node, forkedFromVersion: null }
+}
+
+/**
+ * One recipe in the tree. Recipes that were deleted, or that are private to someone else,
+ * keep their place so the branches stay connected, but show no title and aren't links.
+ */
+function TreeCard({ node, isCurrent, onPath, currentRef }) {
+  const className = [
+    'family-tree__node',
+    isCurrent && 'family-tree__node--current',
+    onPath && !isCurrent && 'family-tree__node--path',
+    (node.deleted || node.private) && 'family-tree__node--hidden',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const forkedFrom =
+    node.forkedFromVersion != null ? (
+      <span className="family-tree__meta">forked from v{node.forkedFromVersion}</span>
+    ) : null
+
+  if (node.deleted || node.private) {
+    return (
+      <span className={className} ref={isCurrent ? currentRef : undefined}>
+        <span className="family-tree__title">
+          {node.deleted ? '🗑️ Deleted recipe' : '🔒 Private recipe'}
+        </span>
+        {forkedFrom}
       </span>
-      {meta && <span className="tree-node__meta">{meta}</span>}
-    </span>
+    )
+  }
+
+  return (
+    <Link
+      className={className}
+      to={`/recipes/${node.id}`}
+      ref={isCurrent ? currentRef : undefined}
+      aria-current={isCurrent ? 'page' : undefined}
+    >
+      {isCurrent && <span className="family-tree__eyebrow">You are here</span>}
+      {!isCurrent && node.forkedFromVersion == null && (
+        <span className="family-tree__eyebrow">Original</span>
+      )}
+      <span className="family-tree__title">{node.title}</span>
+      <span className="family-tree__meta">by {node.author.username}</span>
+      {forkedFrom}
+    </Link>
   )
+}
+
+/** Trunk base, roots, and ground line drawn under the original recipe. */
+function Roots() {
+  return (
+    <svg
+      className="family-tree__roots"
+      viewBox="0 0 144 44"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M64 0c0 16-6 28-24 36M80 0c0 16 6 28 24 36" strokeWidth="3" />
+      <path d="M72 10c0 12-2 20-6 28M54 30c-8 4-16 6-28 8M90 30c8 4 16 6 28 8" strokeWidth="2" opacity="0.6" />
+      <path d="M8 40h128" strokeWidth="2" opacity="0.35" />
+    </svg>
+  )
+}
+
+function TreeBranch({ node, currentId, pathIds, currentRef, isRoot = false }) {
+  // Each <li> stacks bottom-up (see .family-tree in App.css): roots, then the card, then forks.
+  return (
+    <li>
+      {isRoot && <Roots />}
+      <TreeCard
+        node={node}
+        isCurrent={node.id === currentId}
+        onPath={pathIds.has(node.id)}
+        currentRef={currentRef}
+      />
+      {node.children?.length > 0 && (
+        <ul>
+          {node.children.map((child) => (
+            <TreeBranch
+              key={child.id}
+              node={child}
+              currentId={currentId}
+              pathIds={pathIds}
+              currentRef={currentRef}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}
+
+function countNodes(node) {
+  return 1 + (node.children ?? []).reduce((sum, child) => sum + countNodes(child), 0)
 }
 
 function FamilyTreePage() {
@@ -26,6 +127,7 @@ function FamilyTreePage() {
   const [source, setSource] = useState('loading')
   const [message, setMessage] = useState('')
   const [fatal, setFatal] = useState('')
+  const currentRef = useRef(null)
 
   useEffect(() => {
     let cancelled = false
@@ -65,6 +167,11 @@ function FamilyTreePage() {
     }
   }, [id])
 
+  // In a wide tree, scroll sideways so the current recipe is in view.
+  useEffect(() => {
+    currentRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [lineage])
+
   if (source === 'loading') {
     return (
       <section className="page">
@@ -92,6 +199,10 @@ function FamilyTreePage() {
   const ancestors = lineage.ancestors ?? []
   const forks = lineage.forks ?? []
   const current = lineage.current
+  const tree = lineage.tree ?? treeFromChain(lineage)
+  const pathIds = new Set([...ancestors.map((node) => node.id), current.id])
+  const total = countNodes(tree)
+  const parent = ancestors.at(-1)
 
   return (
     <section className="page">
@@ -99,78 +210,35 @@ function FamilyTreePage() {
         <p className="eyebrow">Read-only lineage</p>
         <h1>Family tree</h1>
         <p className="page-lede">
-          Ancestry chain and direct forks for {current.title}. Every node links to its recipe
-          detail page.
+          Every recipe in the {current.title} family. The original is the trunk at the bottom,
+          and each fork branches off the recipe it was copied from. The highlighted branch leads
+          to this recipe. Select any recipe to open it.
         </p>
         <StatusBanner>{message}</StatusBanner>
         {source === 'api' && <p className="muted">Loaded from the live API.</p>}
       </header>
 
       <section className="tree-panel">
-        <h2>Ancestry</h2>
-        {ancestors.length === 0 ? (
-          <p className="muted">This is an original recipe (no parents).</p>
-        ) : (
-          <ol className="tree-chain">
-            {ancestors.map((node, index) => (
-              <li key={node.id} className="tree-chain__item">
-                {node.deleted || node.private ? (
-                  <HiddenNode
-                    node={node}
-                    meta={node.version != null ? `forked as v${node.version}` : ''}
-                  />
-                ) : (
-                  <Link className="tree-node" to={`/recipes/${node.id}`}>
-                    <span className="tree-node__title">{node.title}</span>
-                    <span className="tree-node__meta">
-                      by {node.author.username}
-                      {node.version != null ? ` · forked as v${node.version}` : ''}
-                    </span>
-                  </Link>
-                )}
-                {index < ancestors.length - 1 && (
-                  <span className="tree-chain__connector" aria-hidden="true">
-                    ↓
-                  </span>
-                )}
-              </li>
-            ))}
-            <li className="tree-chain__item">
-              <span className="tree-chain__connector" aria-hidden="true">
-                ↓
-              </span>
-            </li>
-          </ol>
-        )}
-
-        <div className="tree-node tree-node--current">
-          <span className="tree-node__eyebrow">Current recipe</span>
-          <Link to={`/recipes/${current.id}`} className="tree-node__title-link">
-            {current.title}
-          </Link>
-          <span className="tree-node__meta">by {current.author.username}</span>
-        </div>
-      </section>
-
-      <section className="tree-panel">
-        <h2>Direct forks</h2>
-        {forks.length === 0 ? (
-          <p className="muted">No direct forks yet.</p>
-        ) : (
-          <ul className="tree-forks">
-            {forks.map((node) => (
-              <li key={node.id}>
-                {node.deleted || node.private ? (
-                  <HiddenNode node={node} />
-                ) : (
-                  <Link className="tree-node" to={`/recipes/${node.id}`}>
-                    <span className="tree-node__title">{node.title}</span>
-                    <span className="tree-node__meta">by {node.author.username}</span>
-                  </Link>
-                )}
-              </li>
-            ))}
+        <p className="family-tree__summary">
+          {total} {total === 1 ? 'recipe' : 'recipes'} in this family ·{' '}
+          {ancestors.length === 0
+            ? 'this is the original'
+            : `${ancestors.length} ${ancestors.length === 1 ? 'generation' : 'generations'} before this one`}{' '}
+          · {forks.length} direct {forks.length === 1 ? 'fork' : 'forks'}
+        </p>
+        <div className="family-tree" role="group" aria-label="Recipe family tree">
+          <ul>
+            <TreeBranch
+              node={tree}
+              currentId={current.id}
+              pathIds={pathIds}
+              currentRef={currentRef}
+              isRoot
+            />
           </ul>
+        </div>
+        {lineage.truncated && (
+          <p className="muted">This family is very large, so some branches aren't shown.</p>
         )}
       </section>
 
@@ -178,7 +246,7 @@ function FamilyTreePage() {
         <Link className="button button--secondary" to={`/recipes/${current.id}`}>
           Back to recipe
         </Link>
-        {!ancestors.at(-1)?.deleted && (
+        {parent && !parent.deleted && (
           <Link className="button button--secondary" to={`/recipes/${current.id}/compare`}>
             Compare with parent
           </Link>

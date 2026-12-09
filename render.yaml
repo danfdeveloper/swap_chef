@@ -17,6 +17,9 @@ services:
         value: https://swap-chef-1.onrender.com
       - key: DATABASE_PATH
         value: /var/data/swapchef.sqlite
+      # Recipe import (optional). Set the value in the Render dashboard; it isn't stored in git.
+      - key: GEMINI_API_KEY
+        sync: false
     disk:
       name: swapchef-data
       mountPath: /var/data
